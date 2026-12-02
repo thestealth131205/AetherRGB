@@ -1,4 +1,4 @@
-Microsoft Visual Studio Solution File, Format Version 12.00
+﻿Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
@@ -17,6 +17,10 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AetherRGB.Providers.MsiMysticLight", "src\AetherRGB.Providers.MsiMysticLight\AetherRGB.Providers.MsiMysticLight.csproj", "{A1000000-0000-0000-0000-000000000007}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AetherRGB.Providers.Redragon", "src\AetherRGB.Providers.Redragon\AetherRGB.Providers.Redragon.csproj", "{A1000000-0000-0000-0000-000000000008}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{DED70F87-C393-4A78-B9EB-0D20C57F1C22}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AetherRGB.Providers.ZuoyaX51", "src\AetherRGB.Providers.ZuoyaX51\AetherRGB.Providers.ZuoyaX51.csproj", "{90EC93BF-23FC-4F62-8552-E7D463EAB96B}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -56,5 +60,12 @@ Global
 		{A1000000-0000-0000-0000-000000000008}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{A1000000-0000-0000-0000-000000000008}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{A1000000-0000-0000-0000-000000000008}.Release|Any CPU.Build.0 = Release|Any CPU
+		{90EC93BF-23FC-4F62-8552-E7D463EAB96B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{90EC93BF-23FC-4F62-8552-E7D463EAB96B}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{90EC93BF-23FC-4F62-8552-E7D463EAB96B}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{90EC93BF-23FC-4F62-8552-E7D463EAB96B}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{90EC93BF-23FC-4F62-8552-E7D463EAB96B} = {DED70F87-C393-4A78-B9EB-0D20C57F1C22}
 	EndGlobalSection
 EndGlobal

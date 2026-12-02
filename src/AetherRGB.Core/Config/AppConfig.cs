@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace AetherRGB.Core.Config;
@@ -183,6 +183,14 @@ public sealed class RedragonConfig
     public int LedCountOverride { get; set; } = 1;
 }
 
+/// <summary>Zuoya-X51-Tastatur (Bereich „Tastaturen“): ein-/ausschalten und Bildrate für Live-Effekte.
+/// Profile und Makros liegen separat in %APPDATA%\AetherRGB\zuoyax51.json.</summary>
+public sealed class ZuoyaX51Config
+{
+    public bool Enabled { get; set; }
+    public int MaxFps { get; set; } = 20;
+}
+
 public enum CoolingFanMode
 {
     /// <summary>Feste Ansteuerung (<see cref="FanProfileConfig.ManualPercent"/>), unabhängig von der Temperatur.</summary>
@@ -261,6 +269,7 @@ public sealed class AppConfig
     public RazerChromaConfig RazerChroma { get; set; } = new();
     public MsiMysticLightConfig MsiMysticLight { get; set; } = new();
     public RedragonConfig Redragon { get; set; } = new();
+    public ZuoyaX51Config ZuoyaX51 { get; set; } = new();
     public ScreenSyncConfig ScreenSync { get; set; } = new();
     public SensorPanelConfig SensorPanel { get; set; } = new();
     public CoolingConfig Cooling { get; set; } = new();

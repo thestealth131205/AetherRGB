@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -66,6 +66,7 @@
     <ProjectReference Include="..\AetherRGB.Providers.HomeAssistant\AetherRGB.Providers.HomeAssistant.csproj" />
     <ProjectReference Include="..\AetherRGB.Providers.MsiMysticLight\AetherRGB.Providers.MsiMysticLight.csproj" />
     <ProjectReference Include="..\AetherRGB.Providers.Redragon\AetherRGB.Providers.Redragon.csproj" />
+    <ProjectReference Include="..\AetherRGB.Providers.ZuoyaX51\AetherRGB.Providers.ZuoyaX51.csproj" />
     <ProjectReference Include="..\AetherRGB.Api\AetherRGB.Api.csproj" />
   </ItemGroup>
 

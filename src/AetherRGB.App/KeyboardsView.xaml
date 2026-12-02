@@ -1,0 +1,219 @@
+﻿<UserControl x:Class="AetherRGB.App.KeyboardsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Foreground="{StaticResource BrushText}">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="270" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Links: Verbindung + Profile -->
+        <StackPanel Grid.Column="0" Margin="0,0,16,0">
+            <TextBlock Text="⌨  Tastaturen" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,12" />
+
+            <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="Zuoya X51" Style="{StaticResource SectionTitle}" />
+                    <CheckBox x:Name="EnabledCheck" Content="Tastatur in AetherRGB verwenden" Margin="0,8,0,0"
+                              Checked="OnEnabledChanged" Unchecked="OnEnabledChanged"
+                              ToolTip="Schaltet den Zuoya-Treiber ein. Die Tastatur erscheint dann auch unter „Geräte“." />
+                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                        <TextBlock x:Name="StatusDot" Text="●" Foreground="{StaticResource BrushDanger}" Margin="0,0,6,0" />
+                        <TextBlock x:Name="StatusText" Text="Nicht verbunden" TextWrapping="Wrap" MaxWidth="220" />
+                    </StackPanel>
+                    <Button x:Name="ConnectButton" Content="Neu verbinden" Margin="0,8,0,0" Click="OnConnectClick" />
+                    <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,8,0,0" FontSize="11"
+                               Text="Die Original-Software X51.exe muss beendet sein, sonst ist die Steuer-Schnittstelle belegt." />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Padding="14">
+                <StackPanel>
+                    <TextBlock Text="Profile" Style="{StaticResource SectionTitle}" />
+                    <ListBox x:Name="ProfileList" Height="130" Margin="0,8,0,0" SelectionChanged="OnProfileSelected" />
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button Content="+ Neu" Margin="0,0,6,6" Click="OnProfileNew" />
+                        <Button Content="Umbenennen" Margin="0,0,6,6" Click="OnProfileRename" />
+                        <Button Content="Löschen" Margin="0,0,6,6" Click="OnProfileDelete" />
+                    </WrapPanel>
+                    <TextBlock Text="Automatisch bei Programm:" Style="{StaticResource FieldLabel}" Margin="0,4,0,2" />
+                    <TextBox x:Name="LinkedProgramBox" Style="{StaticResource FieldBox}" TextChanged="OnLinkedProgramChanged"
+                             ToolTip="z. B. game.exe – solange das Programm läuft, wird dieses Profil aktiv." />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+
+        <!-- Rechts: Tastatur + Bereiche -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button x:Name="LightOnlyButton" Content="Nur Licht" Margin="0,0,8,0" Padding="14,6" Click="OnApplyLightClick" />
+                    <Button x:Name="ApplyButton" Content="Auf Tastatur übertragen" Style="{StaticResource PrimaryButton}" Padding="16,6" Click="OnApplyAllClick" />
+                </StackPanel>
+                <TextBlock x:Name="HeaderText" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </DockPanel>
+
+            <Border Grid.Row="1" Style="{StaticResource Card}" Padding="10" Margin="0,0,0,10">
+                <Viewbox Stretch="Uniform" MaxHeight="230" HorizontalAlignment="Center">
+                    <Canvas x:Name="KeyCanvas" Width="500" Height="185" />
+                </Viewbox>
+            </Border>
+
+            <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,8">
+                <Button x:Name="TabLightButton" Content="💡 Beleuchtung" Style="{StaticResource TabButton}" Click="OnTabClick" Tag="Active" />
+                <Button x:Name="TabKeysButton" Content="⌨ Tastenbelegung" Style="{StaticResource TabButton}" Click="OnTabClick" />
+                <Button x:Name="TabMacrosButton" Content="⏺ Makros" Style="{StaticResource TabButton}" Click="OnTabClick" />
+                <Button x:Name="TabEventsButton" Content="⚡ Ereignisse" Style="{StaticResource TabButton}" Click="OnTabClick" />
+            </StackPanel>
+
+            <Border Grid.Row="3" Style="{StaticResource Card}" Padding="14">
+                <Grid>
+                    <!-- Beleuchtung -->
+                    <ScrollViewer x:Name="PanelLight" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="Lichtmodus" Style="{StaticResource FieldLabel}" Width="120" VerticalAlignment="Center" />
+                                <ComboBox x:Name="ModeCombo" Width="260" SelectionChanged="OnModeChanged" />
+                            </StackPanel>
+                            <StackPanel x:Name="EffectBox" Margin="0,10,0,0">
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <TextBlock Text="Geschwindigkeit" Style="{StaticResource FieldLabel}" Width="120" VerticalAlignment="Center" />
+                                    <Slider x:Name="SpeedSlider" Minimum="1" Maximum="4" Width="200" IsSnapToTickEnabled="True" TickFrequency="1"
+                                            VerticalAlignment="Center" ValueChanged="OnEffectValueChanged" />
+                                    <TextBlock x:Name="SpeedText" Margin="10,0,0,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <TextBlock Text="Helligkeit" Style="{StaticResource FieldLabel}" Width="120" VerticalAlignment="Center" />
+                                    <Slider x:Name="BrightSlider" Minimum="1" Maximum="5" Width="200" IsSnapToTickEnabled="True" TickFrequency="1"
+                                            VerticalAlignment="Center" ValueChanged="OnEffectValueChanged" />
+                                    <TextBlock x:Name="BrightText" Margin="10,0,0,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <TextBlock Text="Farbe" Style="{StaticResource FieldLabel}" Width="120" VerticalAlignment="Center" />
+                                    <CheckBox x:Name="ColorfulCheck" Content="Bunt" VerticalAlignment="Center" Margin="0,0,10,0" Checked="OnEffectFlagChanged" Unchecked="OnEffectFlagChanged" />
+                                    <StackPanel x:Name="PaletteRow" Orientation="Horizontal" />
+                                    <Button Content="Farbe ändern…" Margin="10,0,0,0" Click="OnPaletteEditClick" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <TextBlock Text="Richtung" Style="{StaticResource FieldLabel}" Width="120" VerticalAlignment="Center" />
+                                    <CheckBox x:Name="ReverseCheck" Content="umgekehrt" VerticalAlignment="Center" Checked="OnEffectFlagChanged" Unchecked="OnEffectFlagChanged" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                    <Button Content="☀ Volle Helligkeit (alle Effekte)" Click="OnFullBrightClick" Margin="0,0,12,0" />
+                                    <CheckBox x:Name="SwapCheck" Content="Tempo und Helligkeit tauschen" VerticalAlignment="Center"
+                                              Checked="OnSwapChanged" Unchecked="OnSwapChanged"
+                                              ToolTip="Einschalten, wenn der Helligkeits-Regler an der Tastatur das Tempo ändert." />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <StackPanel x:Name="CustomBox" Margin="0,10,0,0" Visibility="Collapsed">
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <TextBlock Text="Farbgruppe" Style="{StaticResource FieldLabel}" Width="120" VerticalAlignment="Center" />
+                                    <StackPanel x:Name="GroupRow" Orientation="Horizontal" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <TextBlock Text="Pinselfarbe" Style="{StaticResource FieldLabel}" Width="120" VerticalAlignment="Center" />
+                                    <Border x:Name="PaintSwatch" Width="26" Height="26" CornerRadius="4" BorderBrush="White" BorderThickness="1" Margin="0,0,8,0" />
+                                    <StackPanel x:Name="PaintRow" Orientation="Horizontal" />
+                                    <Button Content="Eigene Farbe…" Margin="10,0,0,0" Click="OnPaintPickClick" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="Alle einfärben" Margin="0,0,8,0" Click="OnPaintAllClick" />
+                                    <Button Content="Alle aus" Click="OnPaintClearClick" />
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                           Text="Tasten oben anklicken zum Einfärben (nochmal klicken = aus). „Nur Licht“ überträgt die Farben." />
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- Tastenbelegung -->
+                    <ScrollViewer x:Name="PanelKeys" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                        <StackPanel>
+                            <TextBlock x:Name="KeyTitle" FontSize="15" FontWeight="SemiBold" Text="Wähle oben eine Taste aus (rot umrandet = eigene Funktion)." />
+                            <StackPanel x:Name="KeyEditor" Visibility="Collapsed" Margin="0,10,0,0">
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="Funktion" Style="{StaticResource FieldLabel}" Width="120" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="KindCombo" Width="240" SelectionChanged="OnAssignmentChanged" />
+                                </StackPanel>
+                                <StackPanel x:Name="KeyComboRow" Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="Tastenkombination" Style="{StaticResource FieldLabel}" Width="120" VerticalAlignment="Center" />
+                                    <CheckBox x:Name="ModCtrl" Content="Strg" Margin="0,0,8,0" VerticalAlignment="Center" Checked="OnAssignmentChanged" Unchecked="OnAssignmentChanged" />
+                                    <CheckBox x:Name="ModShift" Content="Umschalt" Margin="0,0,8,0" VerticalAlignment="Center" Checked="OnAssignmentChanged" Unchecked="OnAssignmentChanged" />
+                                    <CheckBox x:Name="ModAlt" Content="Alt" Margin="0,0,8,0" VerticalAlignment="Center" Checked="OnAssignmentChanged" Unchecked="OnAssignmentChanged" />
+                                    <CheckBox x:Name="ModWin" Content="Win" Margin="0,0,8,0" VerticalAlignment="Center" Checked="OnAssignmentChanged" Unchecked="OnAssignmentChanged" />
+                                    <TextBlock Text="+" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="TargetKeyCombo" Width="140" SelectionChanged="OnAssignmentChanged" />
+                                </StackPanel>
+                                <StackPanel x:Name="MediaRow" Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="Multimedia" Style="{StaticResource FieldLabel}" Width="120" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="MediaCombo" Width="240" SelectionChanged="OnAssignmentChanged" />
+                                </StackPanel>
+                                <StackPanel x:Name="MacroRow" Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="Makro" Style="{StaticResource FieldLabel}" Width="120" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="MacroPickCombo" Width="200" Margin="0,0,8,0" SelectionChanged="OnAssignmentChanged" />
+                                    <ComboBox x:Name="MacroModeCombo" Width="230" SelectionChanged="OnAssignmentChanged" />
+                                </StackPanel>
+                            </StackPanel>
+                            <Button Content="Alle Tasten auf Standard" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OnResetAssignmentsClick" />
+                            <TextBlock Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                       Text="Änderungen gehen mit „Auf Tastatur übertragen“ an die Tastatur." />
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- Makros -->
+                    <Grid x:Name="PanelMacros" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="230" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                            <TextBlock x:Name="MacroCountText" Style="{StaticResource SectionTitle}" />
+                            <ListBox x:Name="MacroList" Height="150" Margin="0,8,0,8" SelectionChanged="OnMacroSelected" />
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="+ Neues Makro" Margin="0,0,6,0" Click="OnMacroNew" />
+                                <Button Content="Löschen" Click="OnMacroDelete" />
+                            </StackPanel>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" x:Name="MacroEditor">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <TextBlock Text="Name" Style="{StaticResource FieldLabel}" Width="90" VerticalAlignment="Center" />
+                                <TextBox x:Name="MacroNameBox" Style="{StaticResource FieldBox}" Width="200" TextChanged="OnMacroNameChanged" />
+                                <TextBlock Text="Wiederholen" Style="{StaticResource FieldLabel}" Margin="14,0,6,0" VerticalAlignment="Center" />
+                                <TextBox x:Name="MacroRepeatBox" Style="{StaticResource FieldBox}" Width="50" TextChanged="OnMacroRepeatChanged" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <ToggleButton x:Name="RecordToggle" Content="● Aufnehmen" Padding="12,5" Margin="0,0,8,0" Checked="OnRecordChanged" Unchecked="OnRecordChanged" />
+                                <Button Content="Leeren" Margin="0,0,8,0" Click="OnMacroClearSteps" />
+                                <Button Content="Schritt löschen" Margin="0,0,14,0" Click="OnMacroDeleteStep" />
+                                <TextBlock Text="Pause (ms)" Style="{StaticResource FieldLabel}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                <TextBox x:Name="StepDelayBox" Style="{StaticResource FieldBox}" Width="60" TextChanged="OnStepDelayChanged" />
+                            </StackPanel>
+                            <TextBlock x:Name="RecordHint" Foreground="{StaticResource BrushDanger}" Visibility="Collapsed" Margin="0,0,0,6"
+                                       Text="Aufnahme läuft – drücke Tasten in diesem Fenster." />
+                            <ListBox x:Name="StepList" Height="140" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Ereignisse (folgt) -->
+                    <StackPanel x:Name="PanelEvents" Visibility="Collapsed">
+                        <TextBlock Text="⚡ Ereignis-Beleuchtung" FontSize="15" FontWeight="SemiBold" />
+                        <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,8,0,0"
+                                   Text="Dieser Bereich ist vorbereitet. Die Regeln (Tasten leuchten bei Programmstart, CPU-Last, AIDA64-Werten, Lüfter-Alarm …) werden als Nächstes eingebaut." />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <TextBlock Grid.Row="4" x:Name="MessageText" Style="{StaticResource MutedText}" Margin="0,8,0,0" TextWrapping="Wrap" />
+        </Grid>
+    </Grid>
+</UserControl>

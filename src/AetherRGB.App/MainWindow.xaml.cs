@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -26,6 +26,7 @@ using AetherRGB.Providers.HomeAssistant;
 using AetherRGB.Providers.MsiMysticLight;
 using AetherRGB.Providers.OpenRGB;
 using AetherRGB.Providers.Redragon;
+using AetherRGB.Providers.ZuoyaX51;
 using AetherRGB.Providers.Wled;
 
 namespace AetherRGB.App;
@@ -57,6 +58,8 @@ public partial class MainWindow : Window
     private ChromaBridgeListener? _chromaBridge;
     private MsiMysticLightDeviceProvider? _msiProvider;
     private RedragonDeviceProvider? _redragonProvider;
+    private ZuoyaX51DeviceProvider? _zuoyaProvider;
+    private readonly ZuoyaStore _zuoyaStore = ZuoyaStore.LoadOrCreate();
     private readonly MsiBoardInfo? _msiBoard = MsiBoardDetector.Detect();
     private readonly RepairService _repair = new();
     private readonly UpdateChecker _updateChecker = new();
@@ -110,6 +113,7 @@ public partial class MainWindow : Window
 
         InitializeProfiles();
         EffectsPanel.LogMessage += Log;
+        KeyboardsPanel.EnabledChanged += OnKeyboardsEnabledChanged;
         EffectsPanel.AddWledDevicesAsync = AddWledDevicesAsync;
         EffectsPanel.OpenScreenSync = OpenScreenEditor;
         EffectsPanel.Initialize(_engine, _scenes, _shapes, _customEffects, _profiles);
@@ -245,15 +249,17 @@ public partial class MainWindow : Window
 
     private void OnNavClick(object sender, RoutedEventArgs e)
     {
-        foreach (var btn in new[] { NavDevicesButton, NavEffectsButton, NavSettingsButton })
+        foreach (var btn in new[] { NavDevicesButton, NavEffectsButton, NavKeyboardsButton, NavSettingsButton })
             btn.Tag = null;
 
         PageDevices.Visibility = Visibility.Collapsed;
         PageEffects.Visibility = Visibility.Collapsed;
+        PageKeyboards.Visibility = Visibility.Collapsed;
         PageSettings.Visibility = Visibility.Collapsed;
 
         if (sender == NavDevicesButton) { PageDevices.Visibility = Visibility.Visible; NavDevicesButton.Tag = "Active"; }
         else if (sender == NavEffectsButton) { PageEffects.Visibility = Visibility.Visible; NavEffectsButton.Tag = "Active"; }
+        else if (sender == NavKeyboardsButton) { PageKeyboards.Visibility = Visibility.Visible; NavKeyboardsButton.Tag = "Active"; }
         else if (sender == NavSettingsButton) { PageSettings.Visibility = Visibility.Visible; NavSettingsButton.Tag = "Active"; }
     }
 
@@ -271,6 +277,7 @@ public partial class MainWindow : Window
             provider.IsConnected ? LogLevel.Info : LogLevel.Warning);
         _msiProvider = null;
         _redragonProvider = null;
+        _zuoyaProvider = null;
 
         if (_config.OpenRgb.Enabled)
             _registry.Register(new OpenRgbDeviceProvider(_config.OpenRgb.Host, _config.OpenRgb.Port));
@@ -317,6 +324,13 @@ public partial class MainWindow : Window
             _registry.Register(_redragonProvider);
         }
 
+        if (_config.ZuoyaX51.Enabled)
+        {
+            _zuoyaProvider = new ZuoyaX51DeviceProvider(_zuoyaStore) { MaxFps = _config.ZuoyaX51.MaxFps };
+            _registry.Register(_zuoyaProvider);
+        }
+        KeyboardsPanel?.Attach(_zuoyaStore, _zuoyaProvider, _config.ZuoyaX51.Enabled);
+
         _ = _api?.StopAsync();
         if (_config.LocalApi.Enabled)
         {
@@ -340,6 +354,13 @@ public partial class MainWindow : Window
         Log($"Provider aktiv: {string.Join(", ", _registry.Providers.Select(p => p.ProviderId))}" +
             (_registry.Providers.Count == 0 ? " (keiner — in den Einstellungen mindestens einen aktivieren)" : ""),
             _registry.Providers.Count == 0 ? LogLevel.Warning : LogLevel.Info);
+    }
+
+    private async void OnKeyboardsEnabledChanged(bool enabled)
+    {
+        _config.ZuoyaX51.Enabled = enabled;
+        _config.Save();
+        await RebuildProvidersAndReconnectAsync();
     }
 
     private async Task RebuildProvidersAndReconnectAsync()
