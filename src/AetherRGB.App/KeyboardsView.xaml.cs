@@ -31,7 +31,14 @@ public partial class KeyboardsView : UserControl
 
     public KeyboardsView()
     {
+        // Slider.Minimum/Maximum in der XAML loesen beim Setzen eine Value-Koerzion und damit
+        // ValueChanged aus, noch während InitializeComponent läuft - zu diesem Zeitpunkt sind
+        // spaeter im XAML deklarierte Felder (z.B. BrightSlider waehrend SpeedSlider verarbeitet
+        // wird) noch null. _loading muss deshalb schon VOR InitializeComponent stehen, nicht erst
+        // danach, sonst greifen die _loading-Haken in den Event-Handlern zu spaet.
+        _loading = true;
         InitializeComponent();
+        _loading = false;
         foreach (var kind in new[] { "Standard", "Deaktiviert", "Taste", "Medien", "Makro" }) KindCombo.Items.Add(kind);
         foreach (var (name, _) in ZuoyaX51Protocol.Media) MediaCombo.Items.Add(name);
         foreach (var k in ZuoyaX51Layout.Keys) TargetKeyCombo.Items.Add(k.Name);
