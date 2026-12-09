@@ -103,6 +103,7 @@ public partial class SensorPanelEditorWindow
                 Header("Rechteck");
                 ColorField("Füllung", () => item.BackColor, c => Edit(() => item.BackColor = c));
                 SliderField("Füllung-Deckkraft", 0, 100, item.BackOpacity * 100, "0' %'", v => Edit(() => item.BackOpacity = v / 100));
+                BackgroundScreenFields(item);
                 ColorField("Rahmen", () => item.BorderColor, c => Edit(() => item.BorderColor = c));
                 SliderField("Rahmenstärke", 0, 20, item.BorderWidth, "0", v => Edit(() => item.BorderWidth = v));
                 SliderField("Ecken", 0, 200, item.CornerRadius, "0", v => Edit(() => item.CornerRadius = v));

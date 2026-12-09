@@ -109,7 +109,7 @@ public sealed class SensorPanelRenderer
     {
         var ids = doc.Items.Select(i => i.Id).ToHashSet();
         foreach (var id in _animations.Keys.Where(k => !ids.Contains(k)).ToList()) _animations.Remove(id);
-        foreach (var id in _screenAreas.Keys.Where(k => !ids.Contains(k)).ToList()) _screenAreas.Remove(id);
+        foreach (var key in _screenAreas.Keys.Where(k => !ids.Contains(k.EndsWith(":bg") ? k[..^3] : k)).ToList()) _screenAreas.Remove(key);
     }
 
     /// <summary>Geänderte Bilddateien neu laden.</summary>
@@ -122,7 +122,118 @@ public sealed class SensorPanelRenderer
         var pen = item.BorderWidth > 0 ? new Pen(Brush(item.BorderColor), item.BorderWidth) : null;
         double inset = item.BorderWidth / 2;
         var r = new Rect(rect.X + inset, rect.Y + inset, Math.Max(0, rect.Width - item.BorderWidth), Math.Max(0, rect.Height - item.BorderWidth));
-        dc.DrawRoundedRectangle(Brush(item.BackColor, item.BackOpacity), pen, r, item.CornerRadius, item.CornerRadius);
+        DrawBackground(dc, item, r, item.CornerRadius, pen);
+    }
+
+    /// <summary>Hintergrund eines Elements: feste Farbe, oder — falls zugewiesen — ein Bildschirm-Sync-Bereich. So
+    /// kann z. B. ein Rechteck statt einer flachen Farbe den Energie-Füllstand aus Fortnite zeigen und bei Sturm
+    /// oder Schaden genauso blinken, wie es für zugewiesene LED-Geräte eingestellt ist.</summary>
+    private void DrawBackground(DrawingContext dc, PanelItem item, Rect rect, double radius, Pen? borderPen)
+    {
+        if (item.BackgroundScreenRegionId.Length == 0)
+        {
+            dc.DrawRoundedRectangle(Brush(item.BackColor, item.BackOpacity), borderPen, rect, radius, radius);
+            return;
+        }
+        var hub = ScreenHub.Shared;
+        var region = hub.FindProfile(item.BackgroundScreenProfileId)?.Regions.FirstOrDefault(r => r.Id == item.BackgroundScreenRegionId);
+        if (region is null)
+        {
+            dc.DrawRoundedRectangle(Brush(item.BackColor, item.BackOpacity), borderPen, rect, radius, radius);
+            return;
+        }
+        if (item.BackgroundScreenView == PanelScreenView.Gauge)
+        {
+            DrawScreenGaugeFill(dc, item, rect, region, radius, item.BackgroundScreenProfileId);
+            if (borderPen is not null) dc.DrawRoundedRectangle(null, borderPen, rect, radius, radius);
+            return;
+        }
+
+        hub.Demand(item.BackgroundScreenProfileId);
+        if (item.BackgroundScreenView == PanelScreenView.Average)
+        {
+            RegionResult? result = null;
+            (hub.IsLive ? hub.LatestFor(item.BackgroundScreenProfileId) : null)?.Results.TryGetValue(region.Id, out result);
+            var color = result?.Average ?? item.BackColor;
+            dc.DrawRoundedRectangle(Brush(color, item.BackOpacity), borderPen, rect, radius, radius);
+            return;
+        }
+
+        var image = hub.IsLive ? hub.LatestImage : null;
+        if (image is null)
+        {
+            dc.DrawRoundedRectangle(Brush(item.BackColor, item.BackOpacity), borderPen, rect, radius, radius);
+            return;
+        }
+        string key = item.Id + ":bg";
+        if (!_screenAreas.TryGetValue(key, out var state)) _screenAreas[key] = state = new ScreenAreaState();
+        if (!ReferenceEquals(state.Source, image) || state.Area != region.Area || state.Saturation != hub.Saturation || state.Bitmap is null)
+        {
+            var (cells, cols, rows) = ScreenAnalyzer.RegionPixels(image, region.Area, hub.Saturation, ScreenAreaMaxCols, ScreenAreaMaxRows);
+            if (state.Bitmap is null || state.Bitmap.PixelWidth != cols || state.Bitmap.PixelHeight != rows)
+            {
+                state.Bitmap = new WriteableBitmap(cols, rows, 96, 96, PixelFormats.Bgr32, null);
+                state.Pixels = new int[cols * rows];
+            }
+            for (int i = 0; i < cells.Length; i++) { var c = cells[i]; state.Pixels[i] = (c.R << 16) | (c.G << 8) | c.B; }
+            state.Bitmap.WritePixels(new Int32Rect(0, 0, cols, rows), state.Pixels, cols * 4, 0);
+            state.Source = image;
+            state.Area = region.Area;
+            state.Saturation = hub.Saturation;
+        }
+        bool clip = radius > 0;
+        if (clip) dc.PushClip(new RectangleGeometry(rect, radius, radius));
+        var group = new DrawingGroup();
+        RenderOptions.SetBitmapScalingMode(group, item.ScreenSmooth ? BitmapScalingMode.Linear : BitmapScalingMode.NearestNeighbor);
+        using (var gdc = group.Open()) DrawStretched(gdc, state.Bitmap!, rect, PanelStretch.UniformToFill);
+        dc.DrawDrawing(group);
+        if (clip) dc.Pop();
+        if (borderPen is not null) dc.DrawRoundedRectangle(null, borderPen, rect, radius, radius);
+    }
+
+    /// <summary>Füllstand eines Bildschirm-Bereichs ohne Prozent-Text — für den Hintergrund eines Elements (z. B.
+    /// einer Box). Entspricht der Logik aus <see cref="DrawScreenGauge"/>, nur ohne die dort gezeigte Zahl.</summary>
+    private void DrawScreenGaugeFill(DrawingContext dc, PanelItem item, Rect bar, ScreenRegion region, double radius, string profileId)
+    {
+        var hub = ScreenHub.Shared;
+        hub.Demand(profileId);
+        var analysis = hub.IsLive ? hub.LatestFor(profileId) : null;
+        RegionResult? result = null;
+        analysis?.Results.TryGetValue(region.Id, out result);
+        radius = Math.Min(radius, Math.Min(bar.Width, bar.Height) / 2);
+        var back = Brush(item.BackColor, item.BackOpacity);
+        if (result is null)
+        {
+            dc.DrawRoundedRectangle(back, null, bar, radius, radius);
+            return;
+        }
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        var elapsed = _clock.Elapsed;
+        if (!region.IsGauge)
+        {
+            dc.DrawRoundedRectangle(back, null, bar, radius, radius);
+            if (region.Rule is RegionRule.ColorFlash or RegionRule.ValueDrop)
+            {
+                double level = ScreenGauge.FlashLevel(region, result, now);
+                if (level > 0) dc.DrawRoundedRectangle(Brush(region.ColorHigh, level), null, bar, radius, radius);
+            }
+            else dc.DrawRoundedRectangle(Brush(result.Average), null, bar, radius, radius);
+            return;
+        }
+        double frac = ScreenGauge.FillFor(region, result.Value, int.MaxValue);
+        var step = ScreenGauge.StepFor(region, result.Value);
+        bool on = !step.Blink || ScreenGauge.BlinkOn(region, elapsed);
+        if (!on) frac = 0;
+        dc.DrawRoundedRectangle(back, null, bar, radius, radius);
+        if (frac > 0)
+        {
+            var filled = item.Vertical
+                ? new Rect(bar.X, bar.Bottom - bar.Height * frac, bar.Width, bar.Height * frac)
+                : new Rect(bar.X, bar.Y, bar.Width * frac, bar.Height);
+            dc.PushClip(new RectangleGeometry(bar, radius, radius));
+            dc.DrawRectangle(Brush(step.Color), null, filled);
+            dc.Pop();
+        }
     }
 
     private SensorReading? Reading(PanelItem item) => PanelLogic.Resolve(item.SensorId, _hub.Get);

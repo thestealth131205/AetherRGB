@@ -139,6 +139,14 @@ public sealed class PanelItem
     /// <summary>Weich vergrößern (Verläufe glatt); aus = harte Pixelkanten.</summary>
     public bool ScreenSmooth { get; set; } = true;
 
+    /// <summary>Hintergrund aus einem Bildschirm-Sync-Bereich statt fester Farbe (z. B. Energie-Füllstand mit
+    /// Blinken bei Sturm/Schaden) — bisher nur für Rechteck (Box) ausgewertet. Leer = <see cref="BackColor"/>.</summary>
+    public string BackgroundScreenProfileId { get; set; } = "";
+    public string BackgroundScreenRegionId { get; set; } = "";
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public PanelScreenView BackgroundScreenView { get; set; } = PanelScreenView.Gauge;
+
     public PanelItem Clone()
     {
         var c = (PanelItem)MemberwiseClone();
@@ -254,6 +262,9 @@ public static class SensorPanelSerializer
             i.ScreenProfileId = (i.ScreenProfileId ?? "").Trim();
             i.ScreenRegionId = (i.ScreenRegionId ?? "").Trim();
             if (!Enum.IsDefined(i.ScreenView)) i.ScreenView = PanelScreenView.Image;
+            i.BackgroundScreenProfileId = (i.BackgroundScreenProfileId ?? "").Trim();
+            i.BackgroundScreenRegionId = (i.BackgroundScreenRegionId ?? "").Trim();
+            if (!Enum.IsDefined(i.BackgroundScreenView)) i.BackgroundScreenView = PanelScreenView.Gauge;
             if (i.Min is { } mn && !double.IsFinite(mn)) i.Min = null;
             if (i.Max is { } mx && !double.IsFinite(mx)) i.Max = null;
             if (i.WarnAt is { } wa && !double.IsFinite(wa)) i.WarnAt = null;

@@ -163,6 +163,49 @@ public partial class SensorPanelEditorWindow
         return item;
     }
 
+    /// <summary>Für Elemente, deren Hintergrund normalerweise eine feste Farbe ist (bisher nur Rechteck/Box): statt
+    /// der Farbe lässt sich ein Bereich aus „Bildschirm-Bereiche“ links übernehmen, z. B. der Energie-Füllstand —
+    /// inklusive Blinken bei Sturm oder Schaden, genau wie bei einem zugewiesenen LED-Gerät.</summary>
+    private void BackgroundScreenFields(PanelItem item)
+    {
+        Header("Hintergrund aus Bildschirm-Sync");
+        bool assigned = item.BackgroundScreenRegionId.Length > 0;
+        var row = _screenAreaRows.FirstOrDefault(r => r.ProfileId == item.BackgroundScreenProfileId && r.RegionId == item.BackgroundScreenRegionId);
+        Label(!assigned
+            ? "Statt der festen Füllung kann der Hintergrund einen Bereich aus dem Bildschirm-Sync zeigen, z. B. den Energie-Füllstand — inklusive Blinken bei Sturm/Schaden."
+            : row is null ? "Der Bereich wurde im Bildschirm-Sync gelöscht." : $"Zeigt: {row.Group} · {row.Name}");
+        var take = new Button
+        {
+            Content = assigned ? "Anderen gewählten Bereich übernehmen" : "Gewählten Bereich als Hintergrund übernehmen",
+            HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 4),
+            ToolTip = "Bereich links in „Bildschirm-Bereiche“ auswählen",
+        };
+        take.Click += (_, _) => { if (SelectedScreenAreaRow() is { } r) { AssignBackgroundScreenArea(item, r); BuildProperties(); } };
+        PropertyPanel.Children.Add(take);
+        if (!assigned) return;
+
+        var clear = new Button { Content = "Entfernen (feste Füllung verwenden)", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 8) };
+        clear.Click += (_, _) => { Checkpoint(); item.BackgroundScreenProfileId = ""; item.BackgroundScreenRegionId = ""; StructureChanged(); BuildProperties(); };
+        PropertyPanel.Children.Add(clear);
+
+        ComboField("Darstellung", new[] { "Füllstand mit Farbstufen (wie auf den LEDs)", "Bild des Bereichs (vergrößert)", "Mischfarbe" },
+            item.BackgroundScreenView switch { PanelScreenView.Image => 1, PanelScreenView.Average => 2, _ => 0 },
+            i => { Edit(() => item.BackgroundScreenView = i switch { 1 => PanelScreenView.Image, 2 => PanelScreenView.Average, _ => PanelScreenView.Gauge }); BuildProperties(); });
+        if (item.BackgroundScreenView == PanelScreenView.Gauge)
+            Check("Senkrecht (füllt von unten)", item.Vertical, v => Edit(() => item.Vertical = v));
+        if (item.BackgroundScreenView == PanelScreenView.Image)
+            Check("Weich vergrößern (aus = harte Pixelkanten)", item.ScreenSmooth, v => Edit(() => item.ScreenSmooth = v));
+        Label("Farbstufen und Blinken stellst du im Bildschirm-Sync beim Bereich ein („Anzeige auf zugewiesenen Geräten“).");
+    }
+
+    private void AssignBackgroundScreenArea(PanelItem item, ScreenAreaRow row)
+    {
+        Checkpoint();
+        item.BackgroundScreenProfileId = row.ProfileId;
+        item.BackgroundScreenRegionId = row.RegionId;
+        StructureChanged();
+    }
+
     private void ScreenAreaFields(PanelItem item)
     {
         Header("Bildschirm-Bereich");

@@ -105,7 +105,7 @@
                     <TextBlock DockPanel.Dock="Top" Style="{StaticResource MutedText}" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,6"
                                Text="Auf die Fläche ziehen = neuer Wert. Auf ein Element ziehen oder doppelklicken = Sensor dieses Elements ersetzen." />
                     <TextBox x:Name="SensorSearchBox" DockPanel.Dock="Top" Margin="0,0,0,6" TextChanged="OnSensorSearchChanged" ToolTip="Suchen (Name, ID, Gruppe)" />
-                    <ListBox x:Name="SensorList" Background="{StaticResource BrushPanelAlt}" BorderBrush="{StaticResource BrushBorder}" Foreground="{StaticResource BrushText}"
+                    <ListBox x:Name="SensorList" Style="{StaticResource DeviceListBox}" Background="{StaticResource BrushPanelAlt}" BorderBrush="{StaticResource BrushBorder}" Foreground="{StaticResource BrushText}"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizingWhenGrouping="True"
                              PreviewMouseLeftButtonDown="OnSensorListMouseDown" PreviewMouseMove="OnSensorListMouseMove" MouseDoubleClick="OnSensorListDoubleClick">
                         <ListBox.GroupStyle>
