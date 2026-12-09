@@ -191,11 +191,21 @@
                             <Grid>
                                 <ToggleButton Style="{StaticResource ComboToggle}"
                                               IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" />
-                                <ContentPresenter Margin="10,0,28,0" VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False"
+                                <ContentPresenter x:Name="ContentSite" Margin="10,0,28,0" VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False"
                                                   Content="{TemplateBinding SelectionBoxItem}"
                                                   ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                                                   ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
                                                   TextElement.Foreground="{TemplateBinding Foreground}" />
+                                <!-- Nur für editierbare ComboBoxen (IsEditable="True") sichtbar. Ohne diesen Teil
+                                     findet WPF keinen Platz für den eingetippten Text und fällt für die gesamte
+                                     ComboBox auf das helle Windows-Standardaussehen zurück. -->
+                                <TextBox x:Name="PART_EditableTextBox" Margin="10,0,28,0" Padding="0"
+                                         VerticalContentAlignment="Center" HorizontalAlignment="Left"
+                                         Visibility="Hidden" Focusable="True"
+                                         Background="Transparent" BorderThickness="0"
+                                         Foreground="{TemplateBinding Foreground}"
+                                         CaretBrush="{StaticResource BrushText}"
+                                         IsReadOnly="{TemplateBinding IsReadOnly}" />
                                 <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False"
                                        IsOpen="{TemplateBinding IsDropDownOpen}" PopupAnimation="Fade">
                                     <Border Background="{StaticResource BrushPanelAlt}" BorderBrush="{StaticResource BrushBorder}"
@@ -211,6 +221,10 @@
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsEnabled" Value="False">
                                     <Setter Property="Foreground" Value="{StaticResource BrushTextMuted}" />
+                                </Trigger>
+                                <Trigger Property="IsEditable" Value="True">
+                                    <Setter TargetName="ContentSite" Property="Visibility" Value="Collapsed" />
+                                    <Setter TargetName="PART_EditableTextBox" Property="Visibility" Value="Visible" />
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>

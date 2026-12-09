@@ -82,6 +82,15 @@ auf eine Fläche legen, für ein sekundäres USB-Display wie das 5"-Panel von LC
   HID-Interfaces, das Log zeigt alle unter der Vendor-ID 0x258A gefundenen) und bei Bedarf per
   USB-Capture gegen die offizielle Redragon-Software abgleichen. Ohne verifizierte Pro-LED-Ansteuerung
   bekommt die Maus wie eine Sammelzone die Mittelwertfarbe des Effekts.
+- **Nollie-ARGB-Hubs** (1 bis 32 Kanäle, am Motherboard-USB-9-Pin-Header angeschlossen, auch unter
+  Handelsmarken wie „Nobbie“ oder „Prism8“ verkauft, Einstellungen → Nollie-ARGB-Hub): eigenes
+  USB-HID-Protokoll, ohne OpenRGB nötig. Anders als bei den Redragon-Mäusen ist das Protokoll hier
+  kein Rateversuch, sondern 1:1 aus dem quelloffenen, gegen echte Hardware verifizierten
+  [OpenRGB-Nollie-Treiber](https://github.com/CalcProgrammer1/OpenRGB/tree/master/Controllers/NollieController)
+  übernommen (GPL-2.0-or-later) — deshalb standardmäßig aktiv, ganz ohne manuelles Eintragen von
+  Vendor-/Produkt-ID. Ein angeschlossener Hub (z. B. ein 8-Kanal-Modell mit 126 LEDs/Port) erscheint
+  beim nächsten „Geräte suchen“ von selbst; läuft AetherRGB bereits, prüft eine Hintergrundsuche
+  alle 20 s erneut, solange noch nicht alle Provider verbunden sind.
 
 - **Eigene Effekte** (im Aufbau): `.aeffect`-Dateien in `%APPDATA%\AetherRGB\effects` erscheinen
   automatisch in der Effekt-Auswahl. Ein Effekt besteht aus Ebenen (gemalt, auch als Daumenkino, oder
@@ -248,6 +257,7 @@ AetherRGB.Providers.Wled        WLED-Geräte via UDP-Echtzeit + JSON-API
 AetherRGB.Providers.HomeAssistant  Home-Assistant-Lichter als Ziel UND als Quelle
 AetherRGB.Providers.MsiMysticLight MSI-RGB via offiziellem Mystic Light SDK oder direkt per USB/HID
 AetherRGB.Providers.Redragon    Redragon-Mäuse (z. B. M914) via eigenes, unverifiziertes USB/HID-Protokoll
+AetherRGB.Providers.Nollie      Nollie-ARGB-Hubs (1-32 Kanäle) via eigenes USB/HID-Protokoll, portiert aus OpenRGB
 AetherRGB.Api                   Lokale REST-API (nur 127.0.0.1) und Chroma-REST-Nachbau (localhost:54235)
 native/ChromaBridge             Ersatz-RzChromaSDK64.dll (C) → UDP an AetherRGB
 AetherRGB.App                   WPF-Hauptanwendung, Bildschirmaufnahme (DXGI/GDI, Vortice) und Bereichs-Editor,

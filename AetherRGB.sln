@@ -22,6 +22,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{DED70F87-C39
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AetherRGB.Providers.ZuoyaX51", "src\AetherRGB.Providers.ZuoyaX51\AetherRGB.Providers.ZuoyaX51.csproj", "{90EC93BF-23FC-4F62-8552-E7D463EAB96B}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AetherRGB.Providers.Nollie", "src\AetherRGB.Providers.Nollie\AetherRGB.Providers.Nollie.csproj", "{A1000000-0000-0000-0000-000000000009}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -64,6 +66,10 @@ Global
 		{90EC93BF-23FC-4F62-8552-E7D463EAB96B}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{90EC93BF-23FC-4F62-8552-E7D463EAB96B}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{90EC93BF-23FC-4F62-8552-E7D463EAB96B}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A1000000-0000-0000-0000-000000000009}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A1000000-0000-0000-0000-000000000009}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A1000000-0000-0000-0000-000000000009}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A1000000-0000-0000-0000-000000000009}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{90EC93BF-23FC-4F62-8552-E7D463EAB96B} = {DED70F87-C393-4A78-B9EB-0D20C57F1C22}

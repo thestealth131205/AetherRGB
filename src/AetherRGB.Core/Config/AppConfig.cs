@@ -183,6 +183,20 @@ public sealed class RedragonConfig
     public int LedCountOverride { get; set; } = 1;
 }
 
+/// <summary>Nollie-ARGB-Hub (auch als "Nobbie"/"Prism8" verkauft, 1/8/16/28/32-Kanal-Varianten) per
+/// eigenem USB/HID-Protokoll, ohne OpenRGB. Anders als bei <see cref="RedragonConfig"/> ist das
+/// Protokoll hier kein Rateversuch, sondern 1:1 aus dem quelloffenen, verifizierten OpenRGB-Treiber
+/// übernommen (siehe <see cref="AetherRGB.Providers.Nollie.NollieDevices"/>) — deshalb standardmäßig
+/// aktiv, ganz ohne manuelle Vendor-/Produkt-ID-Eingabe.</summary>
+public sealed class NollieConfig
+{
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>0 = die vom erkannten Modell gemeldete Standard-LED-Zahl je Kanal verwenden (z. B. 126
+    /// beim Nollie 8CH, passend zur Herstellerangabe "126 LED/Port").</summary>
+    public int LedsPerChannelOverride { get; set; }
+}
+
 /// <summary>Zuoya-X51-Tastatur (Bereich „Tastaturen“): ein-/ausschalten und Bildrate für Live-Effekte.
 /// Profile und Makros liegen separat in %APPDATA%\AetherRGB\zuoyax51.json.</summary>
 public sealed class ZuoyaX51Config
@@ -269,6 +283,7 @@ public sealed class AppConfig
     public RazerChromaConfig RazerChroma { get; set; } = new();
     public MsiMysticLightConfig MsiMysticLight { get; set; } = new();
     public RedragonConfig Redragon { get; set; } = new();
+    public NollieConfig Nollie { get; set; } = new();
     public ZuoyaX51Config ZuoyaX51 { get; set; } = new();
     public ScreenSyncConfig ScreenSync { get; set; } = new();
     public SensorPanelConfig SensorPanel { get; set; } = new();

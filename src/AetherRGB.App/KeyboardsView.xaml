@@ -31,7 +31,7 @@
             <Border Style="{StaticResource Card}" Padding="14">
                 <StackPanel>
                     <TextBlock Text="Profile" Style="{StaticResource SectionTitle}" />
-                    <ListBox x:Name="ProfileList" Height="130" Margin="0,8,0,0" SelectionChanged="OnProfileSelected" />
+                    <ListBox x:Name="ProfileList" Style="{StaticResource DeviceListBox}" Height="130" Margin="0,8,0,0" SelectionChanged="OnProfileSelected" />
                     <WrapPanel Margin="0,8,0,0">
                         <Button Content="+ Neu" Margin="0,0,6,6" Click="OnProfileNew" />
                         <Button Content="Umbenennen" Margin="0,0,6,6" Click="OnProfileRename" />
@@ -178,7 +178,7 @@
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" Margin="0,0,14,0">
                             <TextBlock x:Name="MacroCountText" Style="{StaticResource SectionTitle}" />
-                            <ListBox x:Name="MacroList" Height="150" Margin="0,8,0,8" SelectionChanged="OnMacroSelected" />
+                            <ListBox x:Name="MacroList" Style="{StaticResource DeviceListBox}" Height="150" Margin="0,8,0,8" SelectionChanged="OnMacroSelected" />
                             <StackPanel Orientation="Horizontal">
                                 <Button Content="+ Neues Makro" Margin="0,0,6,0" Click="OnMacroNew" />
                                 <Button Content="Löschen" Click="OnMacroDelete" />
@@ -187,9 +187,9 @@
                         <StackPanel Grid.Column="1" x:Name="MacroEditor">
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
                                 <TextBlock Text="Name" Style="{StaticResource FieldLabel}" Width="90" VerticalAlignment="Center" />
-                                <TextBox x:Name="MacroNameBox" Style="{StaticResource FieldBox}" Width="200" TextChanged="OnMacroNameChanged" />
+                                <TextBox x:Name="MacroNameBox" Style="{StaticResource FieldBox}" Foreground="{StaticResource BrushText}" Width="200" TextChanged="OnMacroNameChanged" />
                                 <TextBlock Text="Wiederholen" Style="{StaticResource FieldLabel}" Margin="14,0,6,0" VerticalAlignment="Center" />
-                                <TextBox x:Name="MacroRepeatBox" Style="{StaticResource FieldBox}" Width="50" TextChanged="OnMacroRepeatChanged" />
+                                <TextBox x:Name="MacroRepeatBox" Style="{StaticResource FieldBox}" Foreground="{StaticResource BrushText}" Width="50" TextChanged="OnMacroRepeatChanged" />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
                                 <ToggleButton x:Name="RecordToggle" Content="● Aufnehmen" Padding="12,5" Margin="0,0,8,0" Checked="OnRecordChanged" Unchecked="OnRecordChanged" />
@@ -200,7 +200,7 @@
                             </StackPanel>
                             <TextBlock x:Name="RecordHint" Foreground="{StaticResource BrushDanger}" Visibility="Collapsed" Margin="0,0,0,6"
                                        Text="Aufnahme läuft – drücke Tasten in diesem Fenster." />
-                            <ListBox x:Name="StepList" Height="140" />
+                            <ListBox x:Name="StepList" Style="{StaticResource DeviceListBox}" Height="140" />
                         </StackPanel>
                     </Grid>
 

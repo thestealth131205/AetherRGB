@@ -364,7 +364,11 @@ public partial class KeyboardsView : UserControl
 
     private string? Prompt(string text, string initial)
     {
-        var box = new TextBox { Text = initial, Margin = new Thickness(0, 8, 0, 12), MinWidth = 260 };
+        var box = new TextBox
+        {
+            Text = initial, Margin = new Thickness(0, 8, 0, 12), MinWidth = 260,
+            Background = (Brush)FindResource("BrushPanelAlt"), Foreground = (Brush)FindResource("BrushText")
+        };
         var ok = new Button { Content = "OK", IsDefault = true, Padding = new Thickness(18, 5, 18, 5), HorizontalAlignment = HorizontalAlignment.Right };
         var win = new Window
         {

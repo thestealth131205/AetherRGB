@@ -26,6 +26,7 @@ using AetherRGB.Providers.HomeAssistant;
 using AetherRGB.Providers.MsiMysticLight;
 using AetherRGB.Providers.OpenRGB;
 using AetherRGB.Providers.Redragon;
+using AetherRGB.Providers.Nollie;
 using AetherRGB.Providers.ZuoyaX51;
 using AetherRGB.Providers.Wled;
 
@@ -55,9 +56,16 @@ public partial class MainWindow : Window
     private SensorPanelService? _sensorPanels;
     private CoolingService? _cooling;
     private readonly System.Windows.Threading.DispatcherTimer _screenStatusTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+
+    /// <summary>Prüft im Hintergrund regelmäßig erneut auf neue Geräte (z. B. einen gerade
+    /// eingesteckten Nollie-ARGB-Hub oder ein neu gestartetes OpenRGB) — ohne dass "Geräte suchen"
+    /// von Hand geklickt werden muss. Läuft nur an, solange mindestens ein Provider noch nicht
+    /// verbunden ist; sobald alle verbunden sind, bleibt sie stumm und kostet nichts.</summary>
+    private readonly System.Windows.Threading.DispatcherTimer _deviceRescanTimer = new() { Interval = TimeSpan.FromSeconds(20) };
     private ChromaBridgeListener? _chromaBridge;
     private MsiMysticLightDeviceProvider? _msiProvider;
     private RedragonDeviceProvider? _redragonProvider;
+    private NollieDeviceProvider? _nollieProvider;
     private ZuoyaX51DeviceProvider? _zuoyaProvider;
     private readonly ZuoyaStore _zuoyaStore = ZuoyaStore.LoadOrCreate();
     private readonly MsiBoardInfo? _msiBoard = MsiBoardDetector.Detect();
@@ -124,6 +132,7 @@ public partial class MainWindow : Window
         ChromaHub.Shared.Log += (level, msg) => Log("[Chroma] " + msg, level);
         ApplyChroma();
         Closing += OnWindowClosing;
+        Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
         try
         {
@@ -163,6 +172,19 @@ public partial class MainWindow : Window
                 else await ConnectAndRefreshAsync();
             }
             catch (Exception ex) { Log("Fehler beim Verbinden/Suchen von Geräten: " + ExceptionText.Describe(ex), LogLevel.Error); }
+
+            _deviceRescanTimer.Tick += async (_, _) =>
+            {
+                // Still im Hintergrund — nicht erneut versuchen, solange schon eine Suche läuft
+                // (Klick auf "Geräte suchen" oder Einstellungen gespeichert), und nur dann, wenn
+                // wirklich noch ein Provider fehlt (z. B. Hub noch nicht eingesteckt, OpenRGB noch
+                // nicht gestartet) — sind schon alle verbunden, kostet der Tick praktisch nichts.
+                if (_refreshing || _registry.Providers.Count == 0) return;
+                if (_registry.Providers.All(p => p.IsConnected)) return;
+                try { await ConnectAndRefreshAsync(); }
+                catch (Exception ex) { Log("Hintergrund-Gerätesuche fehlgeschlagen: " + ExceptionText.Describe(ex), LogLevel.Debug); }
+            };
+            _deviceRescanTimer.Start();
 
             // Die Engine läuft dauerhaft; was tatsächlich an die LEDs geht, steuert jedes
             // Effekt-Fenster selbst (Abspielen/Pausieren).
@@ -277,6 +299,7 @@ public partial class MainWindow : Window
             provider.IsConnected ? LogLevel.Info : LogLevel.Warning);
         _msiProvider = null;
         _redragonProvider = null;
+        _nollieProvider = null;
         _zuoyaProvider = null;
 
         if (_config.OpenRgb.Enabled)
@@ -324,6 +347,12 @@ public partial class MainWindow : Window
             _registry.Register(_redragonProvider);
         }
 
+        if (_config.Nollie.Enabled)
+        {
+            _nollieProvider = new NollieDeviceProvider { LedsPerChannelOverride = _config.Nollie.LedsPerChannelOverride };
+            _registry.Register(_nollieProvider);
+        }
+
         if (_config.ZuoyaX51.Enabled)
         {
             _zuoyaProvider = new ZuoyaX51DeviceProvider(_zuoyaStore) { MaxFps = _config.ZuoyaX51.MaxFps };
@@ -368,6 +397,23 @@ public partial class MainWindow : Window
         await _registry.DisposeAsync();
         BuildProviders();
         await ConnectAndRefreshAsync();
+    }
+
+    /// <summary>Nach Windows-Standby (S3) oder Ruhezustand sind USB-Geräte (OpenRGB, HID-Hubs wie
+    /// Nollie, Zuoya-Tastatur, Redragon-Maus) neu enumeriert — ihre alten Handles/Sockets sind tot,
+    /// aber kein Provider bemerkt das selbst (IsConnected bleibt true, Senden schlägt nur still fehl).
+    /// Ohne diesen Neuaufbau bleibt die Engine für immer an toten Verbindungen hängen, und die Geräte
+    /// fallen auf ihr eigenes Firmware-Standardmuster zurück (oft eine einzelne Farbe wie Blau).</summary>
+    private async void OnPowerModeChanged(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    {
+        if (e.Mode != Microsoft.Win32.PowerModes.Resume) return;
+        Log("Windows ist aus dem Standby zurück — Geräteverbindungen werden neu aufgebaut.", LogLevel.Info);
+        // USB-Geräte brauchen nach dem Aufwachen einen Moment, bis Windows sie neu enumeriert hat;
+        // ein sofortiger Verbindungsversuch würde sie oft noch nicht finden.
+        await Task.Delay(TimeSpan.FromSeconds(5));
+        if (_isExiting) return;
+        try { await RebuildProvidersAndReconnectAsync(); }
+        catch (Exception ex) { Log("Neuaufbau nach Standby fehlgeschlagen: " + ExceptionText.Describe(ex), LogLevel.Error); }
     }
 
     private bool _refreshing;
@@ -447,6 +493,9 @@ public partial class MainWindow : Window
         RedragonVendorIdBox.Text = _config.Redragon.VendorIdOverride > 0 ? $"{_config.Redragon.VendorIdOverride:X4}" : "";
         RedragonProductIdBox.Text = _config.Redragon.ProductIdOverride > 0 ? $"{_config.Redragon.ProductIdOverride:X4}" : "";
 
+        NollieEnabledCheck.IsChecked = _config.Nollie.Enabled;
+        NollieLedsPerChannelBox.Text = _config.Nollie.LedsPerChannelOverride > 0 ? _config.Nollie.LedsPerChannelOverride.ToString() : "";
+
         HaEnabledCheck.IsChecked = _config.HomeAssistant.Enabled;
         HaUrlBox.Text = _config.HomeAssistant.BaseUrl;
         HaTokenBox.Password = _config.HomeAssistant.LongLivedToken;
@@ -513,6 +562,9 @@ public partial class MainWindow : Window
         _config.Redragon.Enabled = RedragonEnabledCheck.IsChecked == true;
         _config.Redragon.VendorIdOverride = int.TryParse(RedragonVendorIdBox.Text.Trim(), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var redVid) ? redVid : 0;
         _config.Redragon.ProductIdOverride = int.TryParse(RedragonProductIdBox.Text.Trim(), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var redPid) ? redPid : 0;
+
+        _config.Nollie.Enabled = NollieEnabledCheck.IsChecked == true;
+        _config.Nollie.LedsPerChannelOverride = int.TryParse(NollieLedsPerChannelBox.Text.Trim(), out var nollieLeds) && nollieLeds > 0 ? nollieLeds : 0;
 
         _config.HomeAssistant.Enabled = HaEnabledCheck.IsChecked == true;
         _config.HomeAssistant.BaseUrl = string.IsNullOrWhiteSpace(HaUrlBox.Text) ? _config.HomeAssistant.BaseUrl : HaUrlBox.Text.Trim();
@@ -1095,6 +1147,45 @@ public partial class MainWindow : Window
         }
     }
 
+    // ===================== Nollie-ARGB-Hub-Test =====================
+
+    private async void OnNollieTestClick(object sender, RoutedEventArgs e)
+    {
+        var provider = _nollieProvider ?? new NollieDeviceProvider
+        {
+            LedsPerChannelOverride = int.TryParse(NollieLedsPerChannelBox.Text.Trim(), out var leds) && leds > 0 ? leds : 0
+        };
+        if (provider != _nollieProvider) provider.Log += (level, msg) => Log("[nollie] " + msg, level);
+
+        await provider.ConnectAsync();
+        if (!provider.IsConnected)
+        {
+            MessageBox.Show(this,
+                "Kein bekannter Nollie-ARGB-Hub am USB gefunden. Details siehe Log unten — dort stehen " +
+                "auch alle HID-Geräte unter den bekannten Nollie-Vendor-IDs, falls eines gefunden, aber " +
+                "nicht erkannt wurde.",
+                "AetherRGB — Nollie-Test", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        var devices = await provider.GetDevicesAsync();
+        var device = devices.FirstOrDefault();
+        if (device is null)
+        {
+            MessageBox.Show(this, "Verbunden, aber keine Kanäle gemeldet — siehe Log.",
+                "AetherRGB — Nollie-Test", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        foreach (var zone in device.Zones)
+            await provider.SetZoneColorAsync(device.Id, zone.Index, new RgbColor(255, 0, 255));
+
+        MessageBox.Show(this,
+            $"Magenta an alle {device.Zones.Count} Kanäle von „{device.Name}“ gesendet. " +
+            "Leuchten die angeschlossenen ARGB-Strips jetzt magenta?",
+            "AetherRGB — Nollie-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
     // ===================== WLED aus der Effekte-Seite =====================
 
     /// <summary>Übernimmt WLED-Geräte (manuell per IP oder per Netzwerksuche gefunden) in die Konfiguration
@@ -1365,6 +1456,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         _hotkeys?.Dispose();
         _gameProfileWatcher?.Dispose();
         // Beim Beenden den jetzigen Stand ins aktive Profil schreiben — sonst zeigt die Profilverwaltung bis zum
