@@ -197,6 +197,14 @@ public sealed class NollieConfig
     public int LedsPerChannelOverride { get; set; }
 }
 
+/// <summary>ASRock-Polychrome-USB-Mainboard per eigenem USB/HID-Protokoll, ohne OpenRGB. Wie beim
+/// Nollie-Hub ist das Protokoll kein Rateversuch, sondern 1:1 aus dem quelloffenen, verifizierten
+/// OpenRGB-Treiber übernommen — deshalb standardmäßig aktiv, ganz ohne manuelle Eingabe.</summary>
+public sealed class AsRockPolychromeConfig
+{
+    public bool Enabled { get; set; } = true;
+}
+
 /// <summary>Zuoya-X51-Tastatur (Bereich „Tastaturen“): ein-/ausschalten und Bildrate für Live-Effekte.
 /// Profile und Makros liegen separat in %APPDATA%\AetherRGB\zuoyax51.json.</summary>
 public sealed class ZuoyaX51Config
@@ -284,6 +292,7 @@ public sealed class AppConfig
     public MsiMysticLightConfig MsiMysticLight { get; set; } = new();
     public RedragonConfig Redragon { get; set; } = new();
     public NollieConfig Nollie { get; set; } = new();
+    public AsRockPolychromeConfig AsRockPolychrome { get; set; } = new();
     public ZuoyaX51Config ZuoyaX51 { get; set; } = new();
     public ScreenSyncConfig ScreenSync { get; set; } = new();
     public SensorPanelConfig SensorPanel { get; set; } = new();

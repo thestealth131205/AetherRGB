@@ -9,9 +9,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>AetherRGB.App</RootNamespace>
     <AssemblyName>AetherRGB</AssemblyName>
-    <Version>0.3.28</Version>
-    <AssemblyVersion>0.3.28.0</AssemblyVersion>
-    <FileVersion>0.3.28.0</FileVersion>
+    <Version>0.3.29</Version>
+    <AssemblyVersion>0.3.29.0</AssemblyVersion>
+    <FileVersion>0.3.29.0</FileVersion>
     <Product>AetherRGB</Product>
     <!-- Bildschirmaufnahme: gemappte DXGI-Textur direkt als Span lesen statt 8 MB pro Bild zu kopieren. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -68,6 +68,7 @@
     <ProjectReference Include="..\AetherRGB.Providers.Redragon\AetherRGB.Providers.Redragon.csproj" />
     <ProjectReference Include="..\AetherRGB.Providers.ZuoyaX51\AetherRGB.Providers.ZuoyaX51.csproj" />
     <ProjectReference Include="..\AetherRGB.Providers.Nollie\AetherRGB.Providers.Nollie.csproj" />
+    <ProjectReference Include="..\AetherRGB.Providers.AsRockPolychrome\AetherRGB.Providers.AsRockPolychrome.csproj" />
     <ProjectReference Include="..\AetherRGB.Api\AetherRGB.Api.csproj" />
   </ItemGroup>
 

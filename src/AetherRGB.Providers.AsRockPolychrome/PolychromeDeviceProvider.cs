@@ -1,0 +1,184 @@
+using AetherRGB.Core.Devices;
+using AetherRGB.Core.Diagnostics;
+
+namespace AetherRGB.Providers.AsRockPolychrome;
+
+/// <summary>Direkter USB/HID-Treiber für ASRock-Polychrome-USB-Mainboards (RGB1/RGB2-Header, bis zu
+/// drei adressierbare ARGB-Header, PCH/IO-Cover/PCB-Onboard-LEDs) — ohne laufendes OpenRGB nötig.
+///
+/// Anders als beim Redragon-Provider ist dieses Protokoll kein Rateversuch: Befehls-Codes, Offsets
+/// und das Chunking für den Direct-Modus stammen 1:1 aus dem quelloffenen, gegen echte Hardware
+/// verifizierten OpenRGB-Treiber (siehe <see cref="PolychromeHidProtocol"/>). Die Suche ist deshalb
+/// standardmäßig aktiv, ganz ohne manuelle Vendor-/Produkt-ID-Eingabe.
+///
+/// Jede Zone wird einzeln in den Direct-Modus geschaltet und danach ausschließlich über
+/// <see cref="PolychromeHidProtocol.BuildWriteAllZonesChunks"/> aktualisiert — das Protokoll verlangt,
+/// dass jede Aktualisierung die Farben ALLER Zonen in einem Rutsch mitschickt, deshalb wird hier der
+/// zuletzt bekannte Farbstand jeder Zone zwischengespeichert und bei jeder Änderung komplett neu
+/// gesendet (gleiches Prinzip wie beim MSI-Direct-HID-Provider für Anschlüsse ohne Einzel-LED-Support,
+/// nur dass hier tatsächlich jede LED einzeln ankommt).</summary>
+public sealed class PolychromeDeviceProvider : IDeviceProvider, IProviderLog
+{
+    public string ProviderId => "asrock-polychrome";
+    public bool IsConnected { get; private set; }
+
+    public event Action<LogLevel, string>? Log;
+
+    private readonly PolychromeHidTransport _transport = new();
+    private readonly List<PolychromeZoneInfo> _zones = new();
+    private readonly Dictionary<PolychromeZoneType, RgbColor[]> _currentColors = new();
+    private string _deviceName = "ASRock Polychrome USB";
+
+    public Task ConnectAsync(CancellationToken ct = default)
+    {
+        _zones.Clear();
+        _currentColors.Clear();
+
+        void Diag(string msg) => Log?.Invoke(LogLevel.Debug, $"[polychrome] {msg}");
+
+        IsConnected = _transport.TryOpen(msg => Log?.Invoke(LogLevel.Info, msg));
+        if (!IsConnected)
+        {
+            Log?.Invoke(LogLevel.Debug, "ASRock Polychrome USB: kein passendes Mainboard am USB gefunden " +
+                        "(normal, falls kein ASRock-Board mit Polychrome-USB-Chip verbaut ist). " +
+                        "Bekannte Geräte unter der ASRock-Vendor-ID: " +
+                        string.Join(" | ", PolychromeHidTransport.DumpDiscoveredDevices()));
+            return Task.CompletedTask;
+        }
+
+        _deviceName = "ASRock Polychrome USB" + (_transport.Device!.ProductID == PolychromeDevices.DeskminiAddressableStripPid
+            ? " (Deskmini ARGB-Strip)" : "");
+
+        // LED-Anzahl je Zone lesen (RGB1, RGB2, ARGB1, ARGB2, PCH, IOCover, PCB, Audio/ARGB3 — in
+        // dieser Reihenfolge, 0x1E = Zone nicht vorhanden).
+        var ledCountResponse = _transport.WriteThenRead(PolychromeHidProtocol.BuildReadHeader(PolychromeHidProtocol.LedCountCfg), Diag);
+        var availabilityResponse = _transport.WriteThenRead(PolychromeHidProtocol.BuildReadHeader(PolychromeHidProtocol.HeaderAvailabilityCfg), Diag);
+        var rgSwapResponse = _transport.WriteThenRead(PolychromeHidProtocol.BuildReadHeader(PolychromeHidProtocol.RgSwapCfg), Diag);
+
+        if (ledCountResponse is null || availabilityResponse is null)
+        {
+            Log?.Invoke(LogLevel.Error, "ASRock Polychrome USB: Konfigurationstabellen konnten nicht gelesen werden " +
+                        "(keine Antwort vom Controller). Gerät gilt als nicht verbunden.");
+            IsConnected = false;
+            return Task.CompletedTask;
+        }
+
+        byte availabilityBits = availabilityResponse[0x04];
+        byte currentRgSwapBits = rgSwapResponse?[0x04] ?? 0;
+
+        for (int i = 0; i < 8; i++)
+        {
+            byte ledCount = ledCountResponse[0x04 + i];
+            bool available = ((availabilityBits >> i) & 1) != 0;
+            if (ledCount == PolychromeHidProtocol.ZoneUnavailable || !available) continue;
+            if (ledCount == 0) continue;
+
+            var zoneType = (PolychromeZoneType)i;
+            var deviceType = zoneType switch
+            {
+                PolychromeZoneType.Argb1 or PolychromeZoneType.Argb2 or PolychromeZoneType.Audio => PolychromeDeviceType.Addressable,
+                _ => PolychromeDeviceType.Fixed
+            };
+
+            // Erststart-Vorgabe wie im Original: RGB-Header und der dritte ARGB-/Audio-Header ohne
+            // Tausch, PCH/IOCover/PCB übernehmen das aktuell im Chip gespeicherte Bit — es gibt in
+            // AetherRGB (noch) keine eigene Einstellung dafür.
+            bool rgSwap = zoneType is PolychromeZoneType.Pch or PolychromeZoneType.IoCover or PolychromeZoneType.Pcb
+                && ((currentRgSwapBits >> i) & 1) != 0;
+
+            _zones.Add(new PolychromeZoneInfo(zoneType, ledCount, rgSwap, deviceType));
+        }
+
+        if (_zones.Count == 0)
+        {
+            Log?.Invoke(LogLevel.Warning, "ASRock Polychrome USB gefunden, aber keine Zonen mit LEDs gemeldet " +
+                        "(Konfiguration im BIOS ggf. nicht gesetzt).");
+            IsConnected = false;
+            return Task.CompletedTask;
+        }
+
+        // Baseline wie im Original einmal persistieren, danach für den Direct-Modus deaktivieren
+        // (verhindert Flackern bei jedem Update) — siehe Klassen-Kommentar.
+        _transport.WriteThenRead(PolychromeHidProtocol.BuildWriteRgSwap(_zones.Select(z => z.RgSwap).ToArray()), Diag);
+        _transport.WriteThenRead(PolychromeHidProtocol.BuildWriteRgSwap(new bool[8]), Diag);
+
+        foreach (var zone in _zones)
+        {
+            _currentColors[zone.ZoneType] = Enumerable.Repeat(new RgbColor(0, 0, 0), zone.LedCount).ToArray();
+            _transport.WriteThenRead(PolychromeHidProtocol.BuildWriteZone(
+                zone.ZoneType, PolychromeHidProtocol.ModeDirect, PolychromeHidProtocol.SpeedDefault,
+                new RgbColor(0, 0, 0), zone.RgSwap, allZone: false), Diag);
+        }
+
+        Log?.Invoke(LogLevel.Info, $"ASRock Polychrome USB verbunden: {_zones.Count} Zone(n) — " +
+                    string.Join(", ", _zones.Select(z => $"{z.DisplayName} ({z.LedCount} LED, {z.DeviceType})")));
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<RgbDevice>> GetDevicesAsync(CancellationToken ct = default)
+    {
+        if (!IsConnected || _zones.Count == 0)
+            return Task.FromResult<IReadOnlyList<RgbDevice>>(Array.Empty<RgbDevice>());
+
+        var device = new RgbDevice
+        {
+            Id = $"{ProviderId}:0",
+            Name = _deviceName,
+            Vendor = DeviceVendor.AsRockPolychrome,
+            Zones = _zones.Select((z, idx) => new LedZone { Index = idx, Name = z.DisplayName, LedCount = z.LedCount }).ToList(),
+            IsOnline = true
+        };
+        return Task.FromResult<IReadOnlyList<RgbDevice>>(new[] { device });
+    }
+
+    public Task SetZoneColorAsync(string deviceId, int zoneIndex, RgbColor color, CancellationToken ct = default)
+    {
+        if (!IsConnected || zoneIndex < 0 || zoneIndex >= _zones.Count) return Task.CompletedTask;
+        var zone = _zones[zoneIndex];
+        return SetZoneColorsAsync(deviceId, zoneIndex, Enumerable.Repeat(color, zone.LedCount).ToList(), ct);
+    }
+
+    public Task SetZoneColorsAsync(string deviceId, int zoneIndex, IReadOnlyList<RgbColor> colors, CancellationToken ct = default)
+    {
+        if (!IsConnected || zoneIndex < 0 || zoneIndex >= _zones.Count || colors.Count == 0) return Task.CompletedTask;
+
+        var zone = _zones[zoneIndex];
+        var buffer = new RgbColor[zone.LedCount];
+        for (int i = 0; i < buffer.Length; i++)
+            buffer[i] = colors[Math.Min(i, colors.Count - 1)];
+        _currentColors[zone.ZoneType] = buffer;
+
+        FlushAllZones();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Sendet den zwischengespeicherten Farbstand aller Zonen auf einmal — das Protokoll
+    /// erlaubt kein Aktualisieren einer einzelnen Zone im Direct-Modus.</summary>
+    private void FlushAllZones()
+    {
+        void Diag(string msg) => Log?.Invoke(LogLevel.Debug, $"[polychrome] {msg}");
+
+        var channels = _zones
+            .Select(z => new PolychromeHidProtocol.ChannelColors(z.RgSwap, _currentColors[z.ZoneType]))
+            .ToList();
+
+        foreach (var chunk in PolychromeHidProtocol.BuildWriteAllZonesChunks(channels))
+            _transport.WriteThenRead(chunk, Diag);
+    }
+
+    /// <summary>Sicherer erster Test: setzt alle Zonen auf eine auffällige Testfarbe (Magenta) und
+    /// lässt den Aufrufer (UI) den Nutzer fragen, ob die LEDs tatsächlich reagiert haben.</summary>
+    public async Task<bool> RunSafeColorTestAsync(CancellationToken ct = default)
+    {
+        if (!IsConnected) return false;
+        foreach (var zone in _zones)
+            await SetZoneColorAsync($"{ProviderId}:0", _zones.IndexOf(zone), new RgbColor(255, 0, 255), ct);
+        return true;
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        _transport.Dispose();
+        return ValueTask.CompletedTask;
+    }
+}

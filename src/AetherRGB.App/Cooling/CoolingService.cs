@@ -32,6 +32,15 @@ public sealed class CoolingService : IDisposable
             Log(_source.IsAvailable
                 ? "Kühlung: mit LibreHardwareMonitor verbunden."
                 : "Kühlung: " + _source.Status, _source.IsAvailable ? LogLevel.Debug : LogLevel.Warning);
+
+            // Bei 0 erkannten Lüftern trotz erfolgreicher Verbindung (z. B. ASRock-Mainboards, deren
+            // genaues Modell LibreHardwareMonitor nicht in seiner Zuordnungstabelle hat) steht sonst nur
+            // "0 Lüfter" im Log, ohne jeden Hinweis, woran es liegt. Diese Zeile zeigt, welche Hardware
+            // LibreHardwareMonitor überhaupt sieht und wie viele Sensoren je Typ jede Teil-Hardware meldet —
+            // damit lässt sich unterscheiden, ob der Super-I/O-Chip gar nicht erkannt wurde oder erkannt
+            // wurde, aber laut Konfiguration keine ansteuerbaren Kanäle hat.
+            if (_source.IsAvailable && _source.Detect().Count == 0)
+                Log("Kühlung: 0 Lüfter erkannt. Gefundene Hardware: " + _source.DescribeHardware(), LogLevel.Warning);
         }
         catch (Exception ex)
         {

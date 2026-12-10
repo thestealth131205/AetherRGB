@@ -27,6 +27,7 @@ using AetherRGB.Providers.MsiMysticLight;
 using AetherRGB.Providers.OpenRGB;
 using AetherRGB.Providers.Redragon;
 using AetherRGB.Providers.Nollie;
+using AetherRGB.Providers.AsRockPolychrome;
 using AetherRGB.Providers.ZuoyaX51;
 using AetherRGB.Providers.Wled;
 
@@ -66,6 +67,7 @@ public partial class MainWindow : Window
     private MsiMysticLightDeviceProvider? _msiProvider;
     private RedragonDeviceProvider? _redragonProvider;
     private NollieDeviceProvider? _nollieProvider;
+    private PolychromeDeviceProvider? _polychromeProvider;
     private ZuoyaX51DeviceProvider? _zuoyaProvider;
     private readonly ZuoyaStore _zuoyaStore = ZuoyaStore.LoadOrCreate();
     private readonly MsiBoardInfo? _msiBoard = MsiBoardDetector.Detect();
@@ -300,6 +302,7 @@ public partial class MainWindow : Window
         _msiProvider = null;
         _redragonProvider = null;
         _nollieProvider = null;
+        _polychromeProvider = null;
         _zuoyaProvider = null;
 
         if (_config.OpenRgb.Enabled)
@@ -351,6 +354,12 @@ public partial class MainWindow : Window
         {
             _nollieProvider = new NollieDeviceProvider { LedsPerChannelOverride = _config.Nollie.LedsPerChannelOverride };
             _registry.Register(_nollieProvider);
+        }
+
+        if (_config.AsRockPolychrome.Enabled)
+        {
+            _polychromeProvider = new PolychromeDeviceProvider();
+            _registry.Register(_polychromeProvider);
         }
 
         if (_config.ZuoyaX51.Enabled)
@@ -496,6 +505,8 @@ public partial class MainWindow : Window
         NollieEnabledCheck.IsChecked = _config.Nollie.Enabled;
         NollieLedsPerChannelBox.Text = _config.Nollie.LedsPerChannelOverride > 0 ? _config.Nollie.LedsPerChannelOverride.ToString() : "";
 
+        PolychromeEnabledCheck.IsChecked = _config.AsRockPolychrome.Enabled;
+
         HaEnabledCheck.IsChecked = _config.HomeAssistant.Enabled;
         HaUrlBox.Text = _config.HomeAssistant.BaseUrl;
         HaTokenBox.Password = _config.HomeAssistant.LongLivedToken;
@@ -565,6 +576,8 @@ public partial class MainWindow : Window
 
         _config.Nollie.Enabled = NollieEnabledCheck.IsChecked == true;
         _config.Nollie.LedsPerChannelOverride = int.TryParse(NollieLedsPerChannelBox.Text.Trim(), out var nollieLeds) && nollieLeds > 0 ? nollieLeds : 0;
+
+        _config.AsRockPolychrome.Enabled = PolychromeEnabledCheck.IsChecked == true;
 
         _config.HomeAssistant.Enabled = HaEnabledCheck.IsChecked == true;
         _config.HomeAssistant.BaseUrl = string.IsNullOrWhiteSpace(HaUrlBox.Text) ? _config.HomeAssistant.BaseUrl : HaUrlBox.Text.Trim();
@@ -1184,6 +1197,40 @@ public partial class MainWindow : Window
             $"Magenta an alle {device.Zones.Count} Kanäle von „{device.Name}“ gesendet. " +
             "Leuchten die angeschlossenen ARGB-Strips jetzt magenta?",
             "AetherRGB — Nollie-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    // ===================== ASRock-Polychrome-USB-Test =====================
+
+    private async void OnPolychromeTestClick(object sender, RoutedEventArgs e)
+    {
+        var provider = _polychromeProvider ?? new PolychromeDeviceProvider();
+        if (provider != _polychromeProvider) provider.Log += (level, msg) => Log("[polychrome] " + msg, level);
+
+        await provider.ConnectAsync();
+        if (!provider.IsConnected)
+        {
+            MessageBox.Show(this,
+                "Kein ASRock-Polychrome-USB-Mainboard am USB gefunden, oder die Konfigurationstabellen " +
+                "konnten nicht gelesen werden. Details siehe Log unten.",
+                "AetherRGB — Polychrome-Test", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        var devices = await provider.GetDevicesAsync();
+        var device = devices.FirstOrDefault();
+        if (device is null)
+        {
+            MessageBox.Show(this, "Verbunden, aber keine Zonen gemeldet — siehe Log.",
+                "AetherRGB — Polychrome-Test", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        await provider.RunSafeColorTestAsync();
+
+        MessageBox.Show(this,
+            $"Magenta an alle {device.Zones.Count} Zone(n) von „{device.Name}“ gesendet. " +
+            "Leuchten RGB-Header, ARGB-Strips und Onboard-LEDs jetzt magenta?",
+            "AetherRGB — Polychrome-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     // ===================== WLED aus der Effekte-Seite =====================

@@ -49,6 +49,35 @@ public sealed class LibreHardwareMonitorFanSource : IFanControlSource, ISensorSo
         }
     }
 
+    /// <summary>Für die Fehlersuche, wenn keine (oder zu wenige) Lüfter gefunden werden: welche Hardware
+    /// LibreHardwareMonitor überhaupt sieht, und wie viele Sensoren welchen Typs jede Teil-Hardware meldet.
+    /// So lässt sich unterscheiden, ob der Super-I/O-Chip des Mainboards gar nicht erkannt wurde (0 Hardware-
+    /// Einträge) oder erkannt wurde, aber laut seiner Konfiguration keine ansteuerbaren Kanäle hat
+    /// (<c>Control</c>-Anzahl 0 trotz vorhandener <c>Fan</c>-Sensoren — bei unbekannten Mainboard-Modellen
+    /// nutzt LibreHardwareMonitor sonst einen Fallback, der generische "Fan #n"-Ansteuerungen anlegt, siehe
+    /// <c>SuperIOHardware.GetNuvotonConfigurationD</c>).</summary>
+    public string DescribeHardware()
+    {
+        lock (_lock)
+        {
+            if (!_opened) return "nicht verbunden — " + _status;
+            try { _computer.Accept(_visitor); }
+            catch (Exception ex) { return "Abfrage fehlgeschlagen — " + ExceptionText.Describe(ex); }
+
+            var lines = new List<string>();
+            var top = _computer.Hardware.ToList();
+            if (top.Count == 0) lines.Add("Keine Hardware gefunden (Motherboard-/Controller-/CPU-Erkennung lieferte nichts).");
+            foreach (var hw in AllHardware(top))
+            {
+                int Count(SensorType t) => hw.Sensors.Count(s => s.SensorType == t);
+                lines.Add($"{hw.HardwareType} '{hw.Name}': " +
+                          $"Temp={Count(SensorType.Temperature)}, Fan={Count(SensorType.Fan)}, " +
+                          $"Control={Count(SensorType.Control)}, Spannung={Count(SensorType.Voltage)}");
+            }
+            return string.Join(" | ", lines);
+        }
+    }
+
     // ===================== IFanControlSource =====================
 
     public IReadOnlyList<FanInfo> Detect()

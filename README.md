@@ -91,6 +91,14 @@ auf eine Fläche legen, für ein sekundäres USB-Display wie das 5"-Panel von LC
   Vendor-/Produkt-ID. Ein angeschlossener Hub (z. B. ein 8-Kanal-Modell mit 126 LEDs/Port) erscheint
   beim nächsten „Geräte suchen“ von selbst; läuft AetherRGB bereits, prüft eine Hintergrundsuche
   alle 20 s erneut, solange noch nicht alle Provider verbunden sind.
+- **ASRock Polychrome USB** (Mainboard-RGB/ARGB, Einstellungen → ASRock Polychrome USB): eigenes
+  USB-HID-Protokoll, ohne OpenRGB nötig. Genau wie beim Nollie-Hub kein Rateversuch, sondern 1:1 aus
+  dem quelloffenen, gegen echte Hardware verifizierten
+  [OpenRGB-Polychrome-Treiber](https://github.com/CalcProgrammer1/OpenRGB/tree/master/Controllers/ASRockPolychromeUSBController)
+  übernommen (GPL-2.0-or-later) — deshalb standardmäßig aktiv, ganz ohne manuelle Vendor-/Produkt-ID.
+  Steuert RGB1/RGB2-Header, bis zu drei adressierbare ARGB-Header und die Onboard-LEDs (PCH, IO-Cover,
+  PCB) LED für LED im „Chroma Connect“/Direct-Modus. Ein angeschlossenes Board erscheint beim nächsten
+  „Geräte suchen“ von selbst.
 
 - **Visualizer-Effekte** („Visualizer – Tetris“ und „Visualizer – Balken (springend)“, keine
   Audioauswertung, rein dekorativ): teilen die Fläche in gleich breite, senkrechte Spalten — je 4 LEDs
@@ -269,6 +277,7 @@ AetherRGB.Providers.HomeAssistant  Home-Assistant-Lichter als Ziel UND als Quell
 AetherRGB.Providers.MsiMysticLight MSI-RGB via offiziellem Mystic Light SDK oder direkt per USB/HID
 AetherRGB.Providers.Redragon    Redragon-Mäuse (z. B. M914) via eigenes, unverifiziertes USB/HID-Protokoll
 AetherRGB.Providers.Nollie      Nollie-ARGB-Hubs (1-32 Kanäle) via eigenes USB/HID-Protokoll, portiert aus OpenRGB
+AetherRGB.Providers.AsRockPolychrome  ASRock-Polychrome-USB-Mainboards via eigenes USB/HID-Protokoll, portiert aus OpenRGB
 AetherRGB.Api                   Lokale REST-API (nur 127.0.0.1) und Chroma-REST-Nachbau (localhost:54235)
 native/ChromaBridge             Ersatz-RzChromaSDK64.dll (C) → UDP an AetherRGB
 AetherRGB.App                   WPF-Hauptanwendung, Bildschirmaufnahme (DXGI/GDI, Vortice) und Bereichs-Editor,
