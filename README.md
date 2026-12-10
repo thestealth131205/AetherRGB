@@ -92,6 +92,17 @@ auf eine Fläche legen, für ein sekundäres USB-Display wie das 5"-Panel von LC
   beim nächsten „Geräte suchen“ von selbst; läuft AetherRGB bereits, prüft eine Hintergrundsuche
   alle 20 s erneut, solange noch nicht alle Provider verbunden sind.
 
+- **Visualizer-Effekte** („Visualizer – Tetris“ und „Visualizer – Balken (springend)“, keine
+  Audioauswertung, rein dekorativ): teilen die Fläche in gleich breite, senkrechte Spalten — je 4 LEDs
+  breit (30 Canvas-Einheiten/LED, dieselbe Umrechnung wie beim Vorschlag der Standardgröße neuer Geräte),
+  so viele wie auf die Breite des Effekt-Fensters passen. So lassen sich mehrere senkrecht montierte
+  Strips (z. B. nebeneinander „wie RAM-Riegel“) nebeneinander auf die Fläche legen und ergeben zusammen
+  ein kleines Display. **Tetris**: In jeder Spalte fallen Blöcke von oben herab, stapeln sich bis zum
+  Rand, werden dann mit einer von unten nach oben laufenden, hellen Linie geräumt und der Durchlauf
+  beginnt von vorn — jede Spalte läuft dabei mit einer eigenen, deterministisch versetzten Phase, damit
+  nicht alle gleichzeitig füllen/räumen. **Balken (springend)**: klassischer VU-Meter-Look, Füllstand
+  pendelt pro Spalte unabhängig, mit hellem Rand am aktuellen Pegel.
+
 - **Eigene Effekte** (im Aufbau): `.aeffect`-Dateien in `%APPDATA%\AetherRGB\effects` erscheinen
   automatisch in der Effekt-Auswahl. Ein Effekt besteht aus Ebenen (gemalt, auch als Daumenkino, oder
   Formen wie Kreis/Ring/Rechteck), deren Position, Größe, Drehung, Deckkraft und Farbton über Keyframes
