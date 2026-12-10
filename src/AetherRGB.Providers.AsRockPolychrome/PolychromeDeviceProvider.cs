@@ -73,6 +73,17 @@ public sealed class PolychromeDeviceProvider : IDeviceProvider, IProviderLog
         byte availabilityBits = availabilityResponse[0x04];
         byte currentRgSwapBits = rgSwapResponse?[0x04] ?? 0;
 
+        // Rohdaten mitloggen: Damit sich klären lässt, ob fehlende Zonen (z. B. ARGB1/ARGB2 trotz
+        // aktiv genutzter ARGB-Lüfter) an einem Parsing-Fehler liegen oder tatsächlich vom Controller
+        // selbst als nicht belegt gemeldet werden — in letzterem Fall sind diese Header vermutlich
+        // nicht an diesen kleinen USB-Chip verdrahtet, sondern an eine andere Steuerung auf dem Board
+        // (z. B. direkt über den Super-I/O-Chip), die ASRocks eigene Software über einen separaten,
+        // nicht-USB-Weg anspricht. Das würde dieser Provider grundsätzlich nicht erreichen können.
+        Log?.Invoke(LogLevel.Debug, "[polychrome] Rohdaten — Verfügbarkeits-Bits: " +
+                    Convert.ToString(availabilityBits, 2).PadLeft(8, '0') + " (Bit 0 = RGB1 … Bit 7 = Audio/ARGB3), " +
+                    "LED-Anzahl je Zone: " + string.Join(",", Enumerable.Range(0, 8).Select(i => ledCountResponse[0x04 + i])) +
+                    " (0x1E = nicht vorhanden)");
+
         for (int i = 0; i < 8; i++)
         {
             byte ledCount = ledCountResponse[0x04 + i];
