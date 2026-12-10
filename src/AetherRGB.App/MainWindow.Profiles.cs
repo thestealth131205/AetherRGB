@@ -1,4 +1,5 @@
 using System.IO;
+using System.Threading.Tasks;
 using System.Windows;
 using Forms = System.Windows.Forms;
 using AetherRGB.Core.Diagnostics;
@@ -20,6 +21,10 @@ public partial class MainWindow
     {
         bool existed = File.Exists(LightingProfileStore.DefaultPath);
         _profiles = LightingProfileStore.LoadOrCreate(_scenes);
+        // Core kennt ZuoyaStore und SensorPanelService nicht — deshalb der Umweg über Callbacks, die hier,
+        // wo beide schon existieren (siehe Konstruktor-Reihenfolge), ans Hauptfenster angebunden werden.
+        _profiles.CaptureExtras = () => (_zuoyaStore.ActiveProfile.Name, _config.SensorPanel.PanelId);
+        _profiles.ApplyExtras = ApplyProfileExtras;
         if (!existed)
         {
             try { _profiles.Save(); }
@@ -27,6 +32,37 @@ public partial class MainWindow
             Log("Profile: Die bisherigen Effekt-Fenster sind jetzt das Profil „Standard“.");
         }
         _profileControl = new ProfileControl(this);
+    }
+
+    /// <summary>Beim Profilwechsel das gespeicherte Tastaturprofil und Sensor-Panel wieder anwenden — leere/fehlende
+    /// Angaben lassen beides unverändert, so können ältere Profile ohne diese Felder nichts überschreiben.</summary>
+    private void ApplyProfileExtras(string? keyboardProfile, string? sensorPanelId)
+    {
+        if (!string.IsNullOrWhiteSpace(keyboardProfile))
+        {
+            int index = _zuoyaStore.Profiles.FindIndex(p => string.Equals(p.Name, keyboardProfile, StringComparison.OrdinalIgnoreCase));
+            if (index >= 0 && index != _zuoyaStore.Active)
+            {
+                _zuoyaStore.Active = index;
+                try { _zuoyaStore.Save(); }
+                catch (Exception ex) { Log("Tastaturprofil konnte nicht gespeichert werden: " + ExceptionText.Describe(ex), LogLevel.Warning); }
+                KeyboardsPanel.Attach(_zuoyaStore, _zuoyaProvider, _config.ZuoyaX51.Enabled);
+                if (_zuoyaProvider is { IsConnected: true })
+                    _ = _zuoyaProvider.ApplyAllAsync().ContinueWith(t =>
+                    {
+                        if (t.Exception is { } ex) Log("Tastaturprofil übertragen fehlgeschlagen: " + ExceptionText.Describe(ex), LogLevel.Warning);
+                    }, TaskScheduler.Default);
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(sensorPanelId) && sensorPanelId != _config.SensorPanel.PanelId)
+        {
+            _config.SensorPanel.PanelId = sensorPanelId;
+            try { _config.Save(); }
+            catch (Exception ex) { Log("Sensor-Panel konnte nicht gespeichert werden: " + ExceptionText.Describe(ex), LogLevel.Warning); }
+            _sensorPanels?.Apply();
+            ReloadPanelPanelCombo();
+        }
     }
 
     /// <summary>Nach dem Aufbau von Effekte-Seite und Tray: Hotkeys anmelden und Tray-Menü füllen.</summary>

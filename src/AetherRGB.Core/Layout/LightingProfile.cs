@@ -33,6 +33,14 @@ public sealed class LightingProfile
     public string? ActiveSceneId { get; set; }
     public DateTime UpdatedUtc { get; set; } = DateTime.UtcNow;
 
+    /// <summary>Name des Zuoya-X51-Tastaturprofils, das mit diesem Profil aktiv sein soll — null/leer lässt die
+    /// Tastatur unverändert. Über den Namen statt eine ID, weil <c>ZuoyaStore</c> Profile nur als Liste kennt.</summary>
+    public string? KeyboardProfile { get; set; }
+
+    /// <summary>ID des Sensor-Panels (AIDA64-Zweitdisplay), das mit diesem Profil gezeigt werden soll — null/leer
+    /// lässt das Panel unverändert.</summary>
+    public string? SensorPanelId { get; set; }
+
     /// <summary>Kurzbeschreibung für Listen: „3 Fenster · 7 Geräte · Regenbogen-Welle, Spiel: Fortnite“.</summary>
     [JsonIgnore]
     public string Summary
@@ -40,7 +48,10 @@ public sealed class LightingProfile
         get
         {
             var effects = Scenes.Select(s => EffectCatalog.Get(s.EffectId).Name).Distinct().ToList();
-            return $"{Scenes.Count} Fenster · {Scenes.Sum(s => s.Items.Count)} Geräte · {string.Join(", ", effects)}";
+            var text = $"{Scenes.Count} Fenster · {Scenes.Sum(s => s.Items.Count)} Geräte · {string.Join(", ", effects)}";
+            if (!string.IsNullOrWhiteSpace(KeyboardProfile)) text += $" · Tastatur: {KeyboardProfile}";
+            if (!string.IsNullOrWhiteSpace(SensorPanelId)) text += $" · Panel: {SensorPanelId}";
+            return text;
         }
     }
 }
@@ -60,6 +71,17 @@ public sealed class LightingProfileStore
 
     public ProfileHotkey? NextHotkey { get; set; }
     public ProfileHotkey? PreviousHotkey { get; set; }
+
+    /// <summary>Vom Hauptfenster gesetzt: liefert beim Erfassen eines Profils den Namen des gerade aktiven
+    /// Zuoya-Tastaturprofils und die ID des gerade gezeigten Sensor-Panels. Der Kern kennt diese Komponenten
+    /// nicht direkt, deshalb der Umweg über einen Callback statt einer harten Abhängigkeit.</summary>
+    [JsonIgnore]
+    public Func<(string? KeyboardProfile, string? SensorPanelId)>? CaptureExtras { get; set; }
+
+    /// <summary>Vom Hauptfenster gesetzt: wendet beim Aktivieren eines Profils dessen gespeichertes
+    /// Tastaturprofil und Sensor-Panel wieder an.</summary>
+    [JsonIgnore]
+    public Action<string?, string?>? ApplyExtras { get; set; }
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
@@ -142,6 +164,11 @@ public sealed class LightingProfileStore
         profile.Scenes = current.CloneScenes();
         profile.ActiveSceneId = current.ActiveSceneId;
         profile.UpdatedUtc = DateTime.UtcNow;
+        if (CaptureExtras?.Invoke() is { } extra)
+        {
+            profile.KeyboardProfile = extra.KeyboardProfile;
+            profile.SensorPanelId = extra.SensorPanelId;
+        }
     }
 
     public LightingProfile Duplicate(LightingProfile source)
@@ -183,6 +210,7 @@ public sealed class LightingProfileStore
         current.ReplaceScenes(SceneCollection.CloneScenes(profile.Scenes), profile.ActiveSceneId);
         current.AlignSynced(globalElapsed);
         ActiveProfileId = profile.Id;
+        ApplyExtras?.Invoke(profile.KeyboardProfile, profile.SensorPanelId);
     }
 
     /// <summary>Nachbar des aktiven Profils in der Liste, im Kreis (<paramref name="direction"/> +1/−1). Null, wenn
