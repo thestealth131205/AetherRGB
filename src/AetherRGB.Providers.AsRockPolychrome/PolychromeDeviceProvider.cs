@@ -29,6 +29,13 @@ public sealed class PolychromeDeviceProvider : IDeviceProvider, IProviderLog
     private readonly Dictionary<PolychromeZoneType, RgbColor[]> _currentColors = new();
     private string _deviceName = "ASRock Polychrome USB";
 
+    // Hersteller-Software (z. B. "Phantom Gaming Tuning"/Polychrome Sync) oder ein Firmware-Watchdog
+    // kann den Direct-Modus wieder verlassen, ohne dass wir das merken — sichtbar als Flackern zwischen
+    // unserer Farbe und der eigenen Onboard-Animation des Controllers. Deshalb wird der Moduswechsel
+    // nicht nur einmal beim Verbinden gesendet, sondern hier regelmäßig aufgefrischt.
+    private readonly System.Diagnostics.Stopwatch _modeAssertStopwatch = System.Diagnostics.Stopwatch.StartNew();
+    private static readonly TimeSpan ModeAssertInterval = TimeSpan.FromSeconds(2);
+
     public Task ConnectAsync(CancellationToken ct = default)
     {
         _zones.Clear();
@@ -110,8 +117,21 @@ public sealed class PolychromeDeviceProvider : IDeviceProvider, IProviderLog
                 new RgbColor(0, 0, 0), zone.RgSwap, allZone: false), Diag);
         }
 
+        _modeAssertStopwatch.Restart();
+
         Log?.Invoke(LogLevel.Info, $"ASRock Polychrome USB verbunden: {_zones.Count} Zone(n) — " +
                     string.Join(", ", _zones.Select(z => $"{z.DisplayName} ({z.LedCount} LED, {z.DeviceType})")));
+        if (_zones.Count == 1)
+            Log?.Invoke(LogLevel.Info, "ASRock Polychrome USB: nur 1 Zone gemeldet. Weitere Header " +
+                        "(RGB2, ARGB1/2, PCH, IO Cover, PCB) erscheinen nur, wenn das Board sie als " +
+                        "belegt meldet — meist eine Frage der BIOS-Einstellung „RGB LED\" bzw. ob dort " +
+                        "wirklich ein Gerät angeschlossen ist, nicht ein Fehler in AetherRGB.");
+        Log?.Invoke(LogLevel.Info, "ASRock Polychrome USB: Läuft daneben noch ASRocks eigene Software " +
+                    "(z. B. „Phantom Gaming Tuning\"/Polychrome Sync, auch als Hintergrunddienst), " +
+                    "steuert die auf diesem Rechner denselben Header mit — sie schreibt dann zwischen " +
+                    "unseren Farben immer wieder ihre eigene Animation drüber (sichtbares Flackern " +
+                    "zwischen unserer Farbe und einem Eigenton des Boards). Dann hilft nur, die ASRock-" +
+                    "Software vollständig zu schließen bzw. ihren Dienst zu beenden.");
         return Task.CompletedTask;
     }
 
@@ -157,6 +177,18 @@ public sealed class PolychromeDeviceProvider : IDeviceProvider, IProviderLog
     private void FlushAllZones()
     {
         void Diag(string msg) => Log?.Invoke(LogLevel.Debug, $"[polychrome] {msg}");
+
+        // Direct-Modus regelmäßig neu anfordern (siehe Feldkommentar zu _modeAssertStopwatch) — wird
+        // der Modus von außen (Hersteller-Software, Firmware-Watchdog) zurückgesetzt, holt sich
+        // AetherRGB ihn spätestens nach ModeAssertInterval wieder zurück, statt dauerhaft zu flackern.
+        if (_modeAssertStopwatch.Elapsed >= ModeAssertInterval)
+        {
+            foreach (var zone in _zones)
+                _transport.WriteThenRead(PolychromeHidProtocol.BuildWriteZone(
+                    zone.ZoneType, PolychromeHidProtocol.ModeDirect, PolychromeHidProtocol.SpeedDefault,
+                    _currentColors[zone.ZoneType].FirstOrDefault(), zone.RgSwap, allZone: false), Diag);
+            _modeAssertStopwatch.Restart();
+        }
 
         var channels = _zones
             .Select(z => new PolychromeHidProtocol.ChannelColors(z.RgSwap, _currentColors[z.ZoneType]))

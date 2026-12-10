@@ -22,6 +22,17 @@ public sealed class CoolingService : IDisposable
     public CoolingService(Func<CoolingConfig> config)
     {
         _config = config;
+    }
+
+    /// <summary>Baut die eigentliche Verbindung zu LibreHardwareMonitor auf und schreibt die Start-
+    /// Diagnose ins Log — bewusst getrennt vom Konstruktor. Säße das hier im Konstruktor, würde
+    /// <see cref="LogMessage"/> schon feuern, bevor der Aufrufer (<c>MainWindow.InitializeCooling</c>)
+    /// Zeit hatte, sich darauf anzumelden — genau das ist bisher passiert, deshalb fehlten die "0 Lüfter
+    /// erkannt"-Diagnosezeilen (und sogar "mit LibreHardwareMonitor verbunden") immer im Log, egal was
+    /// tatsächlich gefunden wurde. <c>Initialize()</c> muss also erst NACH dem Abonnieren von
+    /// <see cref="LogMessage"/> aufgerufen werden.</summary>
+    public void Initialize()
+    {
         try
         {
             _source = new LibreHardwareMonitorFanSource();

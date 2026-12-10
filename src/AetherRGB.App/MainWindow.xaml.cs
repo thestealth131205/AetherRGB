@@ -693,6 +693,7 @@ public partial class MainWindow : Window
         {
             _cooling = new CoolingService(() => _config.Cooling) { SaveConfig = () => _config.Save() };
             _cooling.LogMessage += Log;
+            _cooling.Initialize();
         }
         catch (Exception ex) { Log("Kühlung konnte nicht gestartet werden: " + ExceptionText.Describe(ex), LogLevel.Error); }
     }
