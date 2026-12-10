@@ -200,6 +200,10 @@ public sealed class SensorPanelService : IDisposable
         _editor.Show();
     }
 
+    /// <summary>Ist der Editor gerade offen, auch ihn auf dieses Panel umschalten — z. B. wenn ein Profilwechsel
+    /// das angezeigte Sensor-Panel ändert, während jemand gleichzeitig im Editor ein anderes bearbeitet.</summary>
+    public void SyncEditorToPanel(string id) => _editor?.SwitchToPanel(id);
+
     /// <summary>Panel für das Display wählen (aus dem Editor).</summary>
     public void UsePanel(string id, bool enableDisplay)
     {

@@ -55,13 +55,20 @@ public partial class MainWindow
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(sensorPanelId) && sensorPanelId != _config.SensorPanel.PanelId)
+        if (!string.IsNullOrWhiteSpace(sensorPanelId))
         {
-            _config.SensorPanel.PanelId = sensorPanelId;
-            try { _config.Save(); }
-            catch (Exception ex) { Log("Sensor-Panel konnte nicht gespeichert werden: " + ExceptionText.Describe(ex), LogLevel.Warning); }
-            _sensorPanels?.Apply();
-            ReloadPanelPanelCombo();
+            if (sensorPanelId != _config.SensorPanel.PanelId)
+            {
+                _config.SensorPanel.PanelId = sensorPanelId;
+                try { _config.Save(); }
+                catch (Exception ex) { Log("Sensor-Panel konnte nicht gespeichert werden: " + ExceptionText.Describe(ex), LogLevel.Warning); }
+                _sensorPanels?.Apply();
+                ReloadPanelPanelCombo();
+            }
+            // Immer synchronisieren, auch wenn sich die Einstellung selbst nicht geändert hat — ist der
+            // Editor offen und zeigt gerade ein anderes Panel zum Bearbeiten, soll ein Profilwechsel ihn trotzdem
+            // auf das zum Profil gehörende Panel zurückholen.
+            _sensorPanels?.SyncEditorToPanel(sensorPanelId);
         }
     }
 

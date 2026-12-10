@@ -190,6 +190,16 @@ public partial class SensorPanelEditorWindow : Window
         LoadDocument(picked.Clone());
     }
 
+    /// <summary>Von außen (z. B. ein Profilwechsel, während der Editor offen ist): auf dieses Panel umschalten,
+    /// genau wie bei der Auswahl in der Combobox. Ungespeicherte Änderungen fragt es vorher ab.</summary>
+    public void SwitchToPanel(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id) || id == _doc.Id) return;
+        if (_service.Store.Panels.FirstOrDefault(p => p.Id == id) is not { } target) return;
+        if (!ConfirmDiscard()) return;
+        ReloadPanelCombo(target.Id);
+    }
+
     private void OnNewClick(object sender, RoutedEventArgs e)
     {
         if (!ConfirmDiscard()) return;
