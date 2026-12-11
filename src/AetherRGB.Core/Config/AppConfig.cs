@@ -222,6 +222,15 @@ public sealed class MsiMonitorConfig
     public bool Enabled { get; set; } = true;
 }
 
+/// <summary>Ältere ASUS-Peripherie ohne Mystic-Light/Aura-Sync (Strix-Claw-Maus, Sagaris-GK1100-,
+/// Cerberus-Mech-Tastatur), ohne OpenRGB. Protokolle 1:1 aus dem quelloffenen OpenRGB-Treiber
+/// übernommen (siehe <see cref="AetherRGB.Providers.AsusLegacyUsb.AsusLegacyUsbDeviceProvider"/>) —
+/// deshalb standardmäßig aktiv.</summary>
+public sealed class AsusLegacyUsbConfig
+{
+    public bool Enabled { get; set; } = true;
+}
+
 /// <summary>ASRock-Polychrome-USB-Mainboard per eigenem USB/HID-Protokoll, ohne OpenRGB. Wie beim
 /// Nollie-Hub ist das Protokoll kein Rateversuch, sondern 1:1 aus dem quelloffenen, verifizierten
 /// OpenRGB-Treiber übernommen — deshalb standardmäßig aktiv, ganz ohne manuelle Eingabe.</summary>
@@ -320,6 +329,7 @@ public sealed class AppConfig
     public ArcticConfig Arctic { get; set; } = new();
     public AmdWraithPrismConfig AmdWraithPrism { get; set; } = new();
     public MsiMonitorConfig MsiMonitor { get; set; } = new();
+    public AsusLegacyUsbConfig AsusLegacyUsb { get; set; } = new();
     public AsRockPolychromeConfig AsRockPolychrome { get; set; } = new();
     public ZuoyaX51Config ZuoyaX51 { get; set; } = new();
     public ScreenSyncConfig ScreenSync { get; set; } = new();

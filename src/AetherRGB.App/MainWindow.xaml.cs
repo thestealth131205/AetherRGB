@@ -31,6 +31,7 @@ using AetherRGB.Providers.AsRockPolychrome;
 using AetherRGB.Providers.Arctic;
 using AetherRGB.Providers.AmdWraithPrism;
 using AetherRGB.Providers.MsiMonitor;
+using AetherRGB.Providers.AsusLegacyUsb;
 using AetherRGB.Providers.ZuoyaX51;
 using AetherRGB.Providers.Wled;
 
@@ -74,6 +75,7 @@ public partial class MainWindow : Window
     private ArcticDeviceProvider? _arcticProvider;
     private WraithPrismDeviceProvider? _amdWraithPrismProvider;
     private MsiMonitorDeviceProvider? _msiMonitorProvider;
+    private AsusLegacyUsbDeviceProvider? _asusLegacyUsbProvider;
     private ZuoyaX51DeviceProvider? _zuoyaProvider;
     private readonly ZuoyaStore _zuoyaStore = ZuoyaStore.LoadOrCreate();
     private readonly MsiBoardInfo? _msiBoard = MsiBoardDetector.Detect();
@@ -386,6 +388,12 @@ public partial class MainWindow : Window
             _registry.Register(_msiMonitorProvider);
         }
 
+        if (_config.AsusLegacyUsb.Enabled)
+        {
+            _asusLegacyUsbProvider = new AsusLegacyUsbDeviceProvider();
+            _registry.Register(_asusLegacyUsbProvider);
+        }
+
         if (_config.ZuoyaX51.Enabled)
         {
             _zuoyaProvider = new ZuoyaX51DeviceProvider(_zuoyaStore) { MaxFps = _config.ZuoyaX51.MaxFps };
@@ -533,6 +541,7 @@ public partial class MainWindow : Window
         ArcticEnabledCheck.IsChecked = _config.Arctic.Enabled;
         AmdWraithPrismEnabledCheck.IsChecked = _config.AmdWraithPrism.Enabled;
         MsiMonitorEnabledCheck.IsChecked = _config.MsiMonitor.Enabled;
+        AsusLegacyUsbEnabledCheck.IsChecked = _config.AsusLegacyUsb.Enabled;
 
         HaEnabledCheck.IsChecked = _config.HomeAssistant.Enabled;
         HaUrlBox.Text = _config.HomeAssistant.BaseUrl;
@@ -608,6 +617,7 @@ public partial class MainWindow : Window
         _config.Arctic.Enabled = ArcticEnabledCheck.IsChecked == true;
         _config.AmdWraithPrism.Enabled = AmdWraithPrismEnabledCheck.IsChecked == true;
         _config.MsiMonitor.Enabled = MsiMonitorEnabledCheck.IsChecked == true;
+        _config.AsusLegacyUsb.Enabled = AsusLegacyUsbEnabledCheck.IsChecked == true;
 
         _config.HomeAssistant.Enabled = HaEnabledCheck.IsChecked == true;
         _config.HomeAssistant.BaseUrl = string.IsNullOrWhiteSpace(HaUrlBox.Text) ? _config.HomeAssistant.BaseUrl : HaUrlBox.Text.Trim();
@@ -1361,6 +1371,40 @@ public partial class MainWindow : Window
         MessageBox.Show(this,
             $"Magenta an alle {device.Zones[0].LedCount} LED(s) von „{device.Name}“ gesendet. Leuchtet die Rückseite jetzt magenta?",
             "AetherRGB — MSI-Monitor-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    // ===================== ASUS-Legacy-USB-Test =====================
+
+    private async void OnAsusLegacyUsbTestClick(object sender, RoutedEventArgs e)
+    {
+        var provider = _asusLegacyUsbProvider ?? new AsusLegacyUsbDeviceProvider();
+        if (provider != _asusLegacyUsbProvider) provider.Log += (level, msg) => Log("[asuslegacyusb] " + msg, level);
+
+        await provider.ConnectAsync();
+        if (!provider.IsConnected)
+        {
+            MessageBox.Show(this,
+                "Kein Strix-Claw-/Sagaris-/Cerberus-Gerät am USB gefunden. Details siehe Log unten.",
+                "AetherRGB — ASUS-Legacy-Test", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        var devices = await provider.GetDevicesAsync();
+        if (devices.Count == 0)
+        {
+            MessageBox.Show(this, "Verbunden, aber keine Zonen gemeldet — siehe Log.",
+                "AetherRGB — ASUS-Legacy-Test", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        foreach (var device in devices)
+            foreach (var zone in device.Zones)
+                await provider.SetZoneColorAsync(device.Id, zone.Index, new RgbColor(255, 0, 255));
+
+        MessageBox.Show(this,
+            $"Magenta an {devices.Count} Gerät(e) gesendet ({string.Join(", ", devices.Select(d => d.Name))}). " +
+            "Strix Claw zeigt dabei nur An/Aus bzw. Helligkeit, keine echte Farbe.",
+            "AetherRGB — ASUS-Legacy-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     // ===================== WLED aus der Effekte-Seite =====================

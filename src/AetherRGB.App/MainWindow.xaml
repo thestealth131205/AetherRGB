@@ -271,6 +271,16 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- ASUS Legacy USB (Strix Claw / Sagaris / Cerberus) -->
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <CheckBox x:Name="AsusLegacyUsbEnabledCheck" Content="ASUS Legacy USB (Strix-Claw-Maus, Sagaris-/Cerberus-Tastatur, ohne OpenRGB)" FontWeight="SemiBold" />
+                                <TextBlock Text="Ältere ASUS-Peripherie ohne Mystic-Light/Aura-Sync — Protokolle 1:1 aus dem quelloffenen OpenRGB-Treiber übernommen. Strix Claw hat keine echte RGB-Farbe (nur An/Aus + Helligkeit), Sagaris hat eine 7-Farben-Palette mit 4 Bit je Kanal, Cerberus kann alle 105 Tasten einzeln ansteuern. Jedes angeschlossene Gerät taucht beim nächsten „Geräte suchen“ von selbst auf."
+                                           Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,10" />
+                                <Button x:Name="AsusLegacyUsbTestButton" Content="ASUS-Legacy-Test (alle gefundenen Zonen magenta)" HorizontalAlignment="Left" Click="OnAsusLegacyUsbTestClick" />
+                            </StackPanel>
+                        </Border>
+
                         <!-- WLED -->
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
