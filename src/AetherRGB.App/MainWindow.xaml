@@ -251,6 +251,16 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- AMD Wraith Prism -->
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <CheckBox x:Name="AmdWraithPrismEnabledCheck" Content="AMD Wraith Prism (Cooler-Master-Kühler, ohne OpenRGB)" FontWeight="SemiBold" />
+                                <TextBlock Text="Steuert Logo-, Lüfter- und 15-LED-Ring-Zone direkt per USB-HID — Protokoll 1:1 aus dem quelloffenen OpenRGB-Treiber übernommen, kein manuelles Eintragen von Vendor-/Produkt-ID nötig. Nur der Direct-Modus wird genutzt, die geräteinternen Effekte (Breathing, Rainbow, ...) sind hier bewusst nicht nachgebaut."
+                                           Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,10" />
+                                <Button x:Name="AmdWraithPrismTestButton" Content="Wraith-Prism-Test (alle Zonen magenta)" HorizontalAlignment="Left" Click="OnAmdWraithPrismTestClick" />
+                            </StackPanel>
+                        </Border>
+
                         <!-- WLED -->
                         <Border Style="{StaticResource Card}">
                             <StackPanel>

@@ -29,6 +29,7 @@ using AetherRGB.Providers.Redragon;
 using AetherRGB.Providers.Nollie;
 using AetherRGB.Providers.AsRockPolychrome;
 using AetherRGB.Providers.Arctic;
+using AetherRGB.Providers.AmdWraithPrism;
 using AetherRGB.Providers.ZuoyaX51;
 using AetherRGB.Providers.Wled;
 
@@ -70,6 +71,7 @@ public partial class MainWindow : Window
     private NollieDeviceProvider? _nollieProvider;
     private PolychromeDeviceProvider? _polychromeProvider;
     private ArcticDeviceProvider? _arcticProvider;
+    private WraithPrismDeviceProvider? _amdWraithPrismProvider;
     private ZuoyaX51DeviceProvider? _zuoyaProvider;
     private readonly ZuoyaStore _zuoyaStore = ZuoyaStore.LoadOrCreate();
     private readonly MsiBoardInfo? _msiBoard = MsiBoardDetector.Detect();
@@ -370,6 +372,12 @@ public partial class MainWindow : Window
             _registry.Register(_arcticProvider);
         }
 
+        if (_config.AmdWraithPrism.Enabled)
+        {
+            _amdWraithPrismProvider = new WraithPrismDeviceProvider();
+            _registry.Register(_amdWraithPrismProvider);
+        }
+
         if (_config.ZuoyaX51.Enabled)
         {
             _zuoyaProvider = new ZuoyaX51DeviceProvider(_zuoyaStore) { MaxFps = _config.ZuoyaX51.MaxFps };
@@ -515,6 +523,7 @@ public partial class MainWindow : Window
 
         PolychromeEnabledCheck.IsChecked = _config.AsRockPolychrome.Enabled;
         ArcticEnabledCheck.IsChecked = _config.Arctic.Enabled;
+        AmdWraithPrismEnabledCheck.IsChecked = _config.AmdWraithPrism.Enabled;
 
         HaEnabledCheck.IsChecked = _config.HomeAssistant.Enabled;
         HaUrlBox.Text = _config.HomeAssistant.BaseUrl;
@@ -588,6 +597,7 @@ public partial class MainWindow : Window
 
         _config.AsRockPolychrome.Enabled = PolychromeEnabledCheck.IsChecked == true;
         _config.Arctic.Enabled = ArcticEnabledCheck.IsChecked == true;
+        _config.AmdWraithPrism.Enabled = AmdWraithPrismEnabledCheck.IsChecked == true;
 
         _config.HomeAssistant.Enabled = HaEnabledCheck.IsChecked == true;
         _config.HomeAssistant.BaseUrl = string.IsNullOrWhiteSpace(HaUrlBox.Text) ? _config.HomeAssistant.BaseUrl : HaUrlBox.Text.Trim();
@@ -1276,6 +1286,39 @@ public partial class MainWindow : Window
         MessageBox.Show(this,
             $"Magenta an alle {device.Zones.Count} Kanäle von „{device.Name}“ gesendet. Leuchten die LED-Strips jetzt magenta?",
             "AetherRGB — Arctic-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    // ===================== AMD-Wraith-Prism-Test =====================
+
+    private async void OnAmdWraithPrismTestClick(object sender, RoutedEventArgs e)
+    {
+        var provider = _amdWraithPrismProvider ?? new WraithPrismDeviceProvider();
+        if (provider != _amdWraithPrismProvider) provider.Log += (level, msg) => Log("[amdwraithprism] " + msg, level);
+
+        await provider.ConnectAsync();
+        if (!provider.IsConnected)
+        {
+            MessageBox.Show(this,
+                "Kein AMD Wraith Prism am USB gefunden. Details siehe Log unten.",
+                "AetherRGB — Wraith-Prism-Test", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        var devices = await provider.GetDevicesAsync();
+        var device = devices.FirstOrDefault();
+        if (device is null)
+        {
+            MessageBox.Show(this, "Verbunden, aber keine Zonen gemeldet — siehe Log.",
+                "AetherRGB — Wraith-Prism-Test", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        foreach (var zone in device.Zones)
+            await provider.SetZoneColorAsync(device.Id, zone.Index, new RgbColor(255, 0, 255));
+
+        MessageBox.Show(this,
+            $"Magenta an alle {device.Zones.Count} Zone(n) von „{device.Name}“ gesendet. Leuchten Logo, Lüfter-LED und Ring jetzt magenta?",
+            "AetherRGB — Wraith-Prism-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     // ===================== WLED aus der Effekte-Seite =====================
