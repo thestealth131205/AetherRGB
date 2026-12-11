@@ -99,16 +99,29 @@ public static class PolychromeHidProtocol
 
     /// <summary>Ein Kanal mit seinen aktuellen LED-Farben, für <see cref="BuildWriteAllZonesChunks"/> —
     /// entspricht einem Eintrag in der OpenRGB-"zones"-Liste (bereits auf vorhandene Kanäle gefiltert,
-    /// in derselben Reihenfolge wie beim Verbinden gelesen).</summary>
-    public readonly record struct ChannelColors(bool RgSwap, IReadOnlyList<RgbColor> Colors);
+    /// in derselben Reihenfolge wie beim Verbinden gelesen). <paramref name="IsAddressable"/> entspricht
+    /// <c>PolychromeDeviceType::ADDRESSABLE</c> im Original und bestimmt die Padding-Größe (siehe
+    /// <see cref="BuildWriteAllZonesChunks"/>).</summary>
+    public readonly record struct ChannelColors(bool RgSwap, bool IsAddressable, IReadOnlyList<RgbColor> Colors);
+
+    /// <summary>Addressierbare Header unterstützen im Original laut Zone-Setup bis zu 100 LEDs
+    /// (<c>ASROCK_ADDRESSABLE_MAX_LEDS</c>) — unabhängig davon, wie viele tatsächlich angeschlossen
+    /// sind. Dieser Wert fließt in <see cref="BuildWriteAllZonesChunks"/> in die Puffergröße ein, nicht
+    /// die tatsächliche LED-Zahl.</summary>
+    public const int AddressableMaxLeds = 100;
 
     /// <summary>Baut die Paketfolge für den Direct-Modus (Chroma Connect) — alle Kanäle in einer Reihe
     /// zusammengefasst, genau wie <c>PolychromeUSBController::WriteAllZones</c>: das erste Paket trägt
-    /// 18 LEDs (54 Byte, ab Offset 9), jedes weitere 19 LEDs (57 Byte, ab Offset 5). Am Ende wird mit
-    /// 8 LEDs (24 Byte) auf Null aufgefüllt — exakt die Sicherheitsmarge aus dem Original.</summary>
+    /// 18 LEDs (54 Byte, ab Offset 9), jedes weitere 19 LEDs (57 Byte, ab Offset 5). Am Ende wird auf
+    /// <c>(Summe der leds_max aller Kanäle + 8) * 3</c> Byte mit Null aufgefüllt — exakt wie im Original
+    /// (<c>max_led_count += zones[zone_idx].leds_max</c>), wobei leds_max bei addressierbaren Headern
+    /// <see cref="AddressableMaxLeds"/> ist, bei festen Headern die tatsächliche LED-Zahl. Eine pauschale
+    /// "+8 LEDs"-Marge wäre bei mehreren addressierbaren Zonen deutlich zu klein und würde den letzten
+    /// Kanal nicht vollständig übernehmen.</summary>
     public static IEnumerable<byte[]> BuildWriteAllZonesChunks(IReadOnlyList<ChannelColors> channels, int length = DefaultLength)
     {
         var combined = new List<byte>();
+        int maxLedCount = 0;
         foreach (var channel in channels)
         {
             foreach (var color in channel.Colors)
@@ -125,10 +138,9 @@ public static class PolychromeHidProtocol
                 }
                 combined.Add(color.B);
             }
+            maxLedCount += channel.IsAddressable ? AddressableMaxLeds : channel.Colors.Count;
         }
-        // "+8" Sicherheitsmarge aus dem Original — der Controller erwartet offenbar immer etwas mehr
-        // als die reinen LED-Daten, sonst wird der letzte Kanal nicht vollständig übernommen.
-        int paddedSize = combined.Count + 8 * 3;
+        int paddedSize = (maxLedCount + 8) * 3;
         while (combined.Count < paddedSize) combined.Add(0);
 
         bool first = true;

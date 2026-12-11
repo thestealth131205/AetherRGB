@@ -525,15 +525,18 @@ public partial class MainWindow : Window
         var devices = await _registry.GetAllDevicesAsync();
         LogDevices(devices);
 
-        DeviceList.ItemsSource = devices.Select(d => new DeviceRow
+        // Eine Zeile pro Zone/Port, nicht pro physischem USB-Controller — sonst verschwinden mehrere
+        // Header an einem einzigen Chip (ASUS Aura, ASRock Polychrome: RGB1/RGB2/ARGB1/...) hinter
+        // einer einzigen zusammengefassten Gerätezeile.
+        DeviceList.ItemsSource = devices.SelectMany(d => d.Zones.Select(z => new DeviceRow
         {
             Id = d.Id,
-            Name = d.Name,
+            ZoneIndex = z.Index,
+            Name = d.Zones.Count > 1 ? $"{d.Name} — {z.Name}" : d.Name,
             Vendor = d.Vendor.ToString(),
-            ZoneSummary = string.Join(", ", d.Zones.Select(z => $"{z.Name}: {z.LedCount}")),
-            StatusText = d.IsOnline ? "Verbunden" : "Offline",
-            Zones = d.Zones
-        }).ToList();
+            LedCountText = z.LedCount.ToString(),
+            StatusText = d.IsOnline ? "Verbunden" : "Offline"
+        })).ToList();
 
         var onlineProviders = _registry.Providers.Count(p => p.IsConnected);
         StatusText.Text = $"{devices.Count} Gerät(e) gefunden — {onlineProviders}/{_registry.Providers.Count} Provider online";

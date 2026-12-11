@@ -98,11 +98,12 @@ public sealed class PolychromeDeviceProvider : IDeviceProvider, IProviderLog
                 _ => PolychromeDeviceType.Fixed
             };
 
-            // Erststart-Vorgabe wie im Original: RGB-Header und der dritte ARGB-/Audio-Header ohne
-            // Tausch, PCH/IOCover/PCB übernehmen das aktuell im Chip gespeicherte Bit — es gibt in
-            // AetherRGB (noch) keine eigene Einstellung dafür.
-            bool rgSwap = zoneType is PolychromeZoneType.Pch or PolychromeZoneType.IoCover or PolychromeZoneType.Pcb
-                && ((currentRgSwapBits >> i) & 1) != 0;
+            // Wie im Original (SetDeviceInfo: "newdev_info.rgswap = (configtable[8] >> zonecnt) & 1"):
+            // das vom Controller selbst gemeldete RGSwap-Bit gilt für ALLE Zonentypen, nicht nur für
+            // PCH/IOCover/PCB — auch RGB1/RGB2/ARGB1/ARGB2 können es gesetzt haben. Wird das hier auf
+            // einen Teil der Zonen beschränkt, vertauscht AetherRGB bei den übrigen Zonen R/G nicht,
+            // obwohl der Controller es erwartet — sichtbar als falsche Farben auf genau diesen Headern.
+            bool rgSwap = ((currentRgSwapBits >> i) & 1) != 0;
 
             _zones.Add(new PolychromeZoneInfo(zoneType, ledCount, rgSwap, deviceType));
         }
@@ -202,7 +203,7 @@ public sealed class PolychromeDeviceProvider : IDeviceProvider, IProviderLog
         }
 
         var channels = _zones
-            .Select(z => new PolychromeHidProtocol.ChannelColors(z.RgSwap, _currentColors[z.ZoneType]))
+            .Select(z => new PolychromeHidProtocol.ChannelColors(z.RgSwap, z.DeviceType == PolychromeDeviceType.Addressable, _currentColors[z.ZoneType]))
             .ToList();
 
         foreach (var chunk in PolychromeHidProtocol.BuildWriteAllZonesChunks(channels))

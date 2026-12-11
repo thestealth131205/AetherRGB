@@ -18,6 +18,16 @@ public sealed class DeviceRegistry : IAsyncDisposable
     {
         foreach (var provider in _providers)
         {
+            // Bereits verbundene Provider NICHT erneut verbinden: ConnectAsync() ist für viele
+            // Provider (z. B. ASRock Polychrome USB) kein harmloses "nochmal prüfen" — es setzt den
+            // internen Zustand zurück und schreibt dabei aktiv Schwarz/Grundeinstellungen an die
+            // Hardware. Lief diese Methode bei jedem periodischen Hintergrund-Scan (alle 20 s) für
+            // JEDEN Provider durch, auch für längst verbundene, wurde dadurch eine laufende Effekt-
+            // Ausgabe alle 20 Sekunden kurz auf Schwarz zurückgesetzt — sichtbar als "RGB schaltet
+            // nicht/flackert nicht sichtbar". Ein echter Neuaufbau (z. B. nach Settings-Änderung)
+            // läuft ohnehin über einen frischen Provider mit IsConnected == false.
+            if (provider.IsConnected) continue;
+
             var started = System.Diagnostics.Stopwatch.StartNew();
             try
             {
