@@ -239,6 +239,19 @@ public sealed class AsusAuraCoreConfig
     public bool Enabled { get; set; } = true;
 }
 
+/// <summary>ASUS-Aura-Mainboard-ARGB-Header bzw. eigenständige Addressable-/Terminal-USB-Controller,
+/// ohne OpenRGB — der "echte" ASUS-Aura-Mainboard-Fall aus CLAUDE.md. Protokoll 1:1 aus dem
+/// quelloffenen, verifizierten OpenRGB-Treiber übernommen (siehe
+/// <see cref="AetherRGB.Providers.AsusAuraUsb.AuraUsbProtocol"/>) — standardmäßig aktiv.</summary>
+public sealed class AsusAuraUsbConfig
+{
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>LEDs pro Addressable-RGB-Header — das Gerät meldet diese Zahl nicht selbst, nur der
+    /// Nutzer weiß, wie viele LEDs am Strip angeschlossen sind.</summary>
+    public int AddressableLedCountOverride { get; set; } = 30;
+}
+
 /// <summary>ASRock-Polychrome-USB-Mainboard per eigenem USB/HID-Protokoll, ohne OpenRGB. Wie beim
 /// Nollie-Hub ist das Protokoll kein Rateversuch, sondern 1:1 aus dem quelloffenen, verifizierten
 /// OpenRGB-Treiber übernommen — deshalb standardmäßig aktiv, ganz ohne manuelle Eingabe.</summary>
@@ -339,6 +352,7 @@ public sealed class AppConfig
     public MsiMonitorConfig MsiMonitor { get; set; } = new();
     public AsusLegacyUsbConfig AsusLegacyUsb { get; set; } = new();
     public AsusAuraCoreConfig AsusAuraCore { get; set; } = new();
+    public AsusAuraUsbConfig AsusAuraUsb { get; set; } = new();
     public AsRockPolychromeConfig AsRockPolychrome { get; set; } = new();
     public ZuoyaX51Config ZuoyaX51 { get; set; } = new();
     public ScreenSyncConfig ScreenSync { get; set; } = new();

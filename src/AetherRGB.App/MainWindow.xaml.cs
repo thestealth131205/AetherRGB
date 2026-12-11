@@ -33,6 +33,7 @@ using AetherRGB.Providers.AmdWraithPrism;
 using AetherRGB.Providers.MsiMonitor;
 using AetherRGB.Providers.AsusLegacyUsb;
 using AetherRGB.Providers.AsusAuraCore;
+using AetherRGB.Providers.AsusAuraUsb;
 using AetherRGB.Providers.ZuoyaX51;
 using AetherRGB.Providers.Wled;
 
@@ -78,6 +79,7 @@ public partial class MainWindow : Window
     private MsiMonitorDeviceProvider? _msiMonitorProvider;
     private AsusLegacyUsbDeviceProvider? _asusLegacyUsbProvider;
     private AuraCoreDeviceProvider? _asusAuraCoreProvider;
+    private AuraUsbDeviceProvider? _asusAuraUsbProvider;
     private ZuoyaX51DeviceProvider? _zuoyaProvider;
     private readonly ZuoyaStore _zuoyaStore = ZuoyaStore.LoadOrCreate();
     private readonly MsiBoardInfo? _msiBoard = MsiBoardDetector.Detect();
@@ -402,6 +404,12 @@ public partial class MainWindow : Window
             _registry.Register(_asusAuraCoreProvider);
         }
 
+        if (_config.AsusAuraUsb.Enabled)
+        {
+            _asusAuraUsbProvider = new AuraUsbDeviceProvider { AddressableLedCountOverride = _config.AsusAuraUsb.AddressableLedCountOverride };
+            _registry.Register(_asusAuraUsbProvider);
+        }
+
         if (_config.ZuoyaX51.Enabled)
         {
             _zuoyaProvider = new ZuoyaX51DeviceProvider(_zuoyaStore) { MaxFps = _config.ZuoyaX51.MaxFps };
@@ -551,6 +559,8 @@ public partial class MainWindow : Window
         MsiMonitorEnabledCheck.IsChecked = _config.MsiMonitor.Enabled;
         AsusLegacyUsbEnabledCheck.IsChecked = _config.AsusLegacyUsb.Enabled;
         AsusAuraCoreEnabledCheck.IsChecked = _config.AsusAuraCore.Enabled;
+        AsusAuraUsbEnabledCheck.IsChecked = _config.AsusAuraUsb.Enabled;
+        AsusAuraUsbLedCountBox.Text = _config.AsusAuraUsb.AddressableLedCountOverride > 0 ? _config.AsusAuraUsb.AddressableLedCountOverride.ToString() : "";
 
         HaEnabledCheck.IsChecked = _config.HomeAssistant.Enabled;
         HaUrlBox.Text = _config.HomeAssistant.BaseUrl;
@@ -628,6 +638,8 @@ public partial class MainWindow : Window
         _config.MsiMonitor.Enabled = MsiMonitorEnabledCheck.IsChecked == true;
         _config.AsusLegacyUsb.Enabled = AsusLegacyUsbEnabledCheck.IsChecked == true;
         _config.AsusAuraCore.Enabled = AsusAuraCoreEnabledCheck.IsChecked == true;
+        _config.AsusAuraUsb.Enabled = AsusAuraUsbEnabledCheck.IsChecked == true;
+        _config.AsusAuraUsb.AddressableLedCountOverride = int.TryParse(AsusAuraUsbLedCountBox.Text.Trim(), out var auraLeds) && auraLeds > 0 ? auraLeds : 30;
 
         _config.HomeAssistant.Enabled = HaEnabledCheck.IsChecked == true;
         _config.HomeAssistant.BaseUrl = string.IsNullOrWhiteSpace(HaUrlBox.Text) ? _config.HomeAssistant.BaseUrl : HaUrlBox.Text.Trim();
@@ -1447,6 +1459,42 @@ public partial class MainWindow : Window
         MessageBox.Show(this,
             $"Magenta an alle {device.Zones[0].LedCount} LED(s) von „{device.Name}“ gesendet. Leuchtet das Gerät jetzt magenta?",
             "AetherRGB — Aura-Core-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    // ===================== ASUS-Aura-USB-Test =====================
+
+    private async void OnAsusAuraUsbTestClick(object sender, RoutedEventArgs e)
+    {
+        var provider = _asusAuraUsbProvider ?? new AuraUsbDeviceProvider
+        {
+            AddressableLedCountOverride = int.TryParse(AsusAuraUsbLedCountBox.Text.Trim(), out var leds) && leds > 0 ? leds : 30
+        };
+        if (provider != _asusAuraUsbProvider) provider.Log += (level, msg) => Log("[asusauraUsb] " + msg, level);
+
+        await provider.ConnectAsync();
+        if (!provider.IsConnected)
+        {
+            MessageBox.Show(this,
+                "Kein ASUS-Aura-USB-Mainboard-/Addressable-Controller gefunden. Details siehe Log unten.",
+                "AetherRGB — Aura-USB-Test", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        var devices = await provider.GetDevicesAsync();
+        var device = devices.FirstOrDefault();
+        if (device is null)
+        {
+            MessageBox.Show(this, "Verbunden, aber keine Zonen gemeldet — siehe Log.",
+                "AetherRGB — Aura-USB-Test", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        foreach (var zone in device.Zones)
+            await provider.SetZoneColorAsync(device.Id, zone.Index, new RgbColor(255, 0, 255));
+
+        MessageBox.Show(this,
+            $"Magenta an alle {device.Zones.Count} Kanäle von „{device.Name}“ gesendet. Leuchten RGB-Header/ARGB-Strips jetzt magenta?",
+            "AetherRGB — Aura-USB-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     // ===================== WLED aus der Effekte-Seite =====================

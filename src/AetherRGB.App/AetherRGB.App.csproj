@@ -74,6 +74,7 @@
     <ProjectReference Include="..\AetherRGB.Providers.MsiMonitor\AetherRGB.Providers.MsiMonitor.csproj" />
     <ProjectReference Include="..\AetherRGB.Providers.AsusLegacyUsb\AetherRGB.Providers.AsusLegacyUsb.csproj" />
     <ProjectReference Include="..\AetherRGB.Providers.AsusAuraCore\AetherRGB.Providers.AsusAuraCore.csproj" />
+    <ProjectReference Include="..\AetherRGB.Providers.AsusAuraUsb\AetherRGB.Providers.AsusAuraUsb.csproj" />
     <ProjectReference Include="..\AetherRGB.Api\AetherRGB.Api.csproj" />
   </ItemGroup>
 
