@@ -71,6 +71,7 @@
     <ProjectReference Include="..\AetherRGB.Providers.AsRockPolychrome\AetherRGB.Providers.AsRockPolychrome.csproj" />
     <ProjectReference Include="..\AetherRGB.Providers.Arctic\AetherRGB.Providers.Arctic.csproj" />
     <ProjectReference Include="..\AetherRGB.Providers.AmdWraithPrism\AetherRGB.Providers.AmdWraithPrism.csproj" />
+    <ProjectReference Include="..\AetherRGB.Providers.MsiMonitor\AetherRGB.Providers.MsiMonitor.csproj" />
     <ProjectReference Include="..\AetherRGB.Api\AetherRGB.Api.csproj" />
   </ItemGroup>
 

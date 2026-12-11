@@ -30,6 +30,7 @@ using AetherRGB.Providers.Nollie;
 using AetherRGB.Providers.AsRockPolychrome;
 using AetherRGB.Providers.Arctic;
 using AetherRGB.Providers.AmdWraithPrism;
+using AetherRGB.Providers.MsiMonitor;
 using AetherRGB.Providers.ZuoyaX51;
 using AetherRGB.Providers.Wled;
 
@@ -72,6 +73,7 @@ public partial class MainWindow : Window
     private PolychromeDeviceProvider? _polychromeProvider;
     private ArcticDeviceProvider? _arcticProvider;
     private WraithPrismDeviceProvider? _amdWraithPrismProvider;
+    private MsiMonitorDeviceProvider? _msiMonitorProvider;
     private ZuoyaX51DeviceProvider? _zuoyaProvider;
     private readonly ZuoyaStore _zuoyaStore = ZuoyaStore.LoadOrCreate();
     private readonly MsiBoardInfo? _msiBoard = MsiBoardDetector.Detect();
@@ -378,6 +380,12 @@ public partial class MainWindow : Window
             _registry.Register(_amdWraithPrismProvider);
         }
 
+        if (_config.MsiMonitor.Enabled)
+        {
+            _msiMonitorProvider = new MsiMonitorDeviceProvider();
+            _registry.Register(_msiMonitorProvider);
+        }
+
         if (_config.ZuoyaX51.Enabled)
         {
             _zuoyaProvider = new ZuoyaX51DeviceProvider(_zuoyaStore) { MaxFps = _config.ZuoyaX51.MaxFps };
@@ -524,6 +532,7 @@ public partial class MainWindow : Window
         PolychromeEnabledCheck.IsChecked = _config.AsRockPolychrome.Enabled;
         ArcticEnabledCheck.IsChecked = _config.Arctic.Enabled;
         AmdWraithPrismEnabledCheck.IsChecked = _config.AmdWraithPrism.Enabled;
+        MsiMonitorEnabledCheck.IsChecked = _config.MsiMonitor.Enabled;
 
         HaEnabledCheck.IsChecked = _config.HomeAssistant.Enabled;
         HaUrlBox.Text = _config.HomeAssistant.BaseUrl;
@@ -598,6 +607,7 @@ public partial class MainWindow : Window
         _config.AsRockPolychrome.Enabled = PolychromeEnabledCheck.IsChecked == true;
         _config.Arctic.Enabled = ArcticEnabledCheck.IsChecked == true;
         _config.AmdWraithPrism.Enabled = AmdWraithPrismEnabledCheck.IsChecked == true;
+        _config.MsiMonitor.Enabled = MsiMonitorEnabledCheck.IsChecked == true;
 
         _config.HomeAssistant.Enabled = HaEnabledCheck.IsChecked == true;
         _config.HomeAssistant.BaseUrl = string.IsNullOrWhiteSpace(HaUrlBox.Text) ? _config.HomeAssistant.BaseUrl : HaUrlBox.Text.Trim();
@@ -1319,6 +1329,38 @@ public partial class MainWindow : Window
         MessageBox.Show(this,
             $"Magenta an alle {device.Zones.Count} Zone(n) von „{device.Name}“ gesendet. Leuchten Logo, Lüfter-LED und Ring jetzt magenta?",
             "AetherRGB — Wraith-Prism-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    // ===================== MSI-Monitor-Test =====================
+
+    private async void OnMsiMonitorTestClick(object sender, RoutedEventArgs e)
+    {
+        var provider = _msiMonitorProvider ?? new MsiMonitorDeviceProvider();
+        if (provider != _msiMonitorProvider) provider.Log += (level, msg) => Log("[msimonitor] " + msg, level);
+
+        await provider.ConnectAsync();
+        if (!provider.IsConnected)
+        {
+            MessageBox.Show(this,
+                "Kein MSI-Gaming-Monitor am USB gefunden. Details siehe Log unten.",
+                "AetherRGB — MSI-Monitor-Test", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        var devices = await provider.GetDevicesAsync();
+        var device = devices.FirstOrDefault();
+        if (device is null)
+        {
+            MessageBox.Show(this, "Verbunden, aber keine Zonen gemeldet — siehe Log.",
+                "AetherRGB — MSI-Monitor-Test", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        await provider.SetZoneColorAsync(device.Id, 0, new RgbColor(255, 0, 255));
+
+        MessageBox.Show(this,
+            $"Magenta an alle {device.Zones[0].LedCount} LED(s) von „{device.Name}“ gesendet. Leuchtet die Rückseite jetzt magenta?",
+            "AetherRGB — MSI-Monitor-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     // ===================== WLED aus der Effekte-Seite =====================

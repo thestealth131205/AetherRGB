@@ -213,6 +213,15 @@ public sealed class AmdWraithPrismConfig
     public bool Enabled { get; set; } = true;
 }
 
+/// <summary>MSI-Gaming-Monitor (Rückseiten-RGB), ohne OpenRGB. Protokoll inkl. Versions-→Layout-
+/// Tabelle 1:1 aus dem quelloffenen OpenRGB-Treiber übernommen (siehe
+/// <see cref="AetherRGB.Providers.MsiMonitor.MsiMonitorProtocol"/>) — standardmäßig aktiv, auch wenn
+/// laut Originaltreiber nur Layout-Version 34 (MPG 322URX) tatsächlich hardwareverifiziert ist.</summary>
+public sealed class MsiMonitorConfig
+{
+    public bool Enabled { get; set; } = true;
+}
+
 /// <summary>ASRock-Polychrome-USB-Mainboard per eigenem USB/HID-Protokoll, ohne OpenRGB. Wie beim
 /// Nollie-Hub ist das Protokoll kein Rateversuch, sondern 1:1 aus dem quelloffenen, verifizierten
 /// OpenRGB-Treiber übernommen — deshalb standardmäßig aktiv, ganz ohne manuelle Eingabe.</summary>
@@ -310,6 +319,7 @@ public sealed class AppConfig
     public NollieConfig Nollie { get; set; } = new();
     public ArcticConfig Arctic { get; set; } = new();
     public AmdWraithPrismConfig AmdWraithPrism { get; set; } = new();
+    public MsiMonitorConfig MsiMonitor { get; set; } = new();
     public AsRockPolychromeConfig AsRockPolychrome { get; set; } = new();
     public ZuoyaX51Config ZuoyaX51 { get; set; } = new();
     public ScreenSyncConfig ScreenSync { get; set; } = new();

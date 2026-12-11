@@ -261,6 +261,16 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- MSI Gaming Monitor -->
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <CheckBox x:Name="MsiMonitorEnabledCheck" Content="MSI Gaming Monitor (Rückseiten-RGB, ohne OpenRGB)" FontWeight="SemiBold" />
+                                <TextBlock Text="Steuert die RGB-Beleuchtung auf der Monitor-Rückseite direkt per USB-HID — Puffer-Layout inkl. Versions-Erkennung 1:1 aus dem quelloffenen OpenRGB-Treiber übernommen. Nur Layout-Version 34 (MPG 322URX) ist dort an echter Hardware verifiziert, andere Modelle sind vom Hersteller-Layout abgeleitet — unbedingt zuerst den Test unten machen."
+                                           Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,10" />
+                                <Button x:Name="MsiMonitorTestButton" Content="MSI-Monitor-Test (alle LEDs magenta)" HorizontalAlignment="Left" Click="OnMsiMonitorTestClick" />
+                            </StackPanel>
+                        </Border>
+
                         <!-- WLED -->
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
