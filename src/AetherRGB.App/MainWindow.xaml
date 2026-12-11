@@ -315,6 +315,16 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- ASRock Polychrome v2 SMBus — EXPERIMENTELL/UNGETESTET, Opt-in -->
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <CheckBox x:Name="AsRockSmbusEnabledCheck" Content="⚠ ASRock Polychrome v2 SMBus (EXPERIMENTELL, UNGETESTET, ohne OpenRGB)" FontWeight="SemiBold" Foreground="#F59E0B" />
+                                <TextBlock TextWrapping="Wrap" Foreground="#F59E0B" Margin="0,2,0,10"
+                                           Text="Achtung — direkter Chipsatz-Zugriff: Dieser Provider spricht den Mainboard-SMBus direkt an, denselben Bus, über den auch RAM-SPD-EEPROMs und Hardware-Sensoren laufen. Protokoll 1:1 aus dem quelloffenen OpenRGB-Treiber übernommen, aber AetherRGB hat KEINE eigene Testhardware dafür — ein fehlerhafter Zugriff kann im ungünstigsten Fall das Mainboard beschädigen. Standardmäßig AUS; nur einschalten, wenn das Risiko bewusst akzeptiert wird. Zusätzlich fehlt aktuell noch die native PawnIO-Treiberanbindung (siehe PawnIoSmBusTransport) — ohne sie bleibt dieser Provider auch bei aktivem Haken ohne Verbindung." />
+                                <Button x:Name="AsRockSmbusTestButton" Content="ASRock-SMBus-Test (alle Zonen magenta) — mit Risikohinweis" HorizontalAlignment="Left" Click="OnAsRockSmbusTestClick" />
+                            </StackPanel>
+                        </Border>
+
                         <!-- WLED -->
                         <Border Style="{StaticResource Card}">
                             <StackPanel>

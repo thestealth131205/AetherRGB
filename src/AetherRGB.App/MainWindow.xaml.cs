@@ -35,6 +35,7 @@ using AetherRGB.Providers.AsusLegacyUsb;
 using AetherRGB.Providers.AsusAuraCore;
 using AetherRGB.Providers.AsusAuraUsb;
 using AetherRGB.Providers.MsiMotherboard;
+using AetherRGB.Providers.AsRockSmbus;
 using AetherRGB.Providers.ZuoyaX51;
 using AetherRGB.Providers.Wled;
 
@@ -82,6 +83,7 @@ public partial class MainWindow : Window
     private AuraCoreDeviceProvider? _asusAuraCoreProvider;
     private AuraUsbDeviceProvider? _asusAuraUsbProvider;
     private MsiMotherboardDeviceProvider? _msiMotherboardProvider;
+    private AsRockSmbusDeviceProvider? _asRockSmbusProvider;
     private ZuoyaX51DeviceProvider? _zuoyaProvider;
     private readonly ZuoyaStore _zuoyaStore = ZuoyaStore.LoadOrCreate();
     private readonly MsiBoardInfo? _msiBoard = MsiBoardDetector.Detect();
@@ -418,6 +420,15 @@ public partial class MainWindow : Window
             _registry.Register(_msiMotherboardProvider);
         }
 
+        // EXPERIMENTELL/UNGETESTET — siehe AsRockSmbusDeviceProvider-Klassenkommentar. Opt-in über
+        // AsRockSmbusConfig.Enabled (Standard: false), zusätzlich bleibt der PawnIO-Transport
+        // selbst noch ohne echte Hardware-Anbindung (siehe PawnIoSmBusTransport).
+        if (_config.AsRockSmbus.Enabled)
+        {
+            _asRockSmbusProvider = new AsRockSmbusDeviceProvider();
+            _registry.Register(_asRockSmbusProvider);
+        }
+
         if (_config.ZuoyaX51.Enabled)
         {
             _zuoyaProvider = new ZuoyaX51DeviceProvider(_zuoyaStore) { MaxFps = _config.ZuoyaX51.MaxFps };
@@ -570,6 +581,7 @@ public partial class MainWindow : Window
         AsusAuraUsbEnabledCheck.IsChecked = _config.AsusAuraUsb.Enabled;
         AsusAuraUsbLedCountBox.Text = _config.AsusAuraUsb.AddressableLedCountOverride > 0 ? _config.AsusAuraUsb.AddressableLedCountOverride.ToString() : "";
         MsiMotherboardEnabledCheck.IsChecked = _config.MsiMotherboard.Enabled;
+        AsRockSmbusEnabledCheck.IsChecked = _config.AsRockSmbus.Enabled;
 
         HaEnabledCheck.IsChecked = _config.HomeAssistant.Enabled;
         HaUrlBox.Text = _config.HomeAssistant.BaseUrl;
@@ -650,6 +662,7 @@ public partial class MainWindow : Window
         _config.AsusAuraUsb.Enabled = AsusAuraUsbEnabledCheck.IsChecked == true;
         _config.AsusAuraUsb.AddressableLedCountOverride = int.TryParse(AsusAuraUsbLedCountBox.Text.Trim(), out var auraLeds) && auraLeds > 0 ? auraLeds : 30;
         _config.MsiMotherboard.Enabled = MsiMotherboardEnabledCheck.IsChecked == true;
+        _config.AsRockSmbus.Enabled = AsRockSmbusEnabledCheck.IsChecked == true;
 
         _config.HomeAssistant.Enabled = HaEnabledCheck.IsChecked == true;
         _config.HomeAssistant.BaseUrl = string.IsNullOrWhiteSpace(HaUrlBox.Text) ? _config.HomeAssistant.BaseUrl : HaUrlBox.Text.Trim();
@@ -1538,6 +1551,47 @@ public partial class MainWindow : Window
         MessageBox.Show(this,
             $"Magenta an alle {device.Zones.Count} Zonen von „{device.Name}“ gesendet. Leuchten JRGB1/JRAINBOW1/JCORSAIR/Onboard-LEDs jetzt magenta?",
             "AetherRGB — MSI-Mainboard-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    // ===== ASRock Polychrome v2 SMBus (EXPERIMENTELL/UNGETESTET — Chipsatz-Zugriff, Risiko für Hardware-Schäden) =====
+
+    private async void OnAsRockSmbusTestClick(object sender, RoutedEventArgs e)
+    {
+        var confirm = MessageBox.Show(this,
+            "ASRock-Polychrome-v2-SMBus-Zugriff ist EXPERIMENTELL und UNGETESTET — AetherRGB hat dafür " +
+            "keine eigene Testhardware. SMBus wird auch von RAM-SPD-EEPROMs und Hardware-Sensoren genutzt; " +
+            "ein fehlerhafter Zugriff kann im ungünstigsten Fall das Mainboard beschädigen. Wirklich fortfahren?",
+            "AetherRGB — ASRock-SMBus-Test: Risikohinweis", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (confirm != MessageBoxResult.Yes) return;
+
+        var provider = _asRockSmbusProvider ?? new AsRockSmbusDeviceProvider();
+        if (provider != _asRockSmbusProvider) provider.Log += (level, msg) => Log("[asrocksmbus] " + msg, level);
+
+        await provider.ConnectAsync();
+        if (!provider.IsConnected)
+        {
+            MessageBox.Show(this,
+                "Kein ASRock-Polychrome-v2-SMBus-Controller erreichbar. Der PawnIO-Treiber ist in AetherRGB " +
+                "(noch) nicht angebunden — Details siehe Log unten.",
+                "AetherRGB — ASRock-SMBus-Test", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        var devices = await provider.GetDevicesAsync();
+        var device = devices.FirstOrDefault();
+        if (device is null)
+        {
+            MessageBox.Show(this, "Verbunden, aber keine Zonen gemeldet — siehe Log.",
+                "AetherRGB — ASRock-SMBus-Test", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        foreach (var zone in device.Zones)
+            await provider.SetZoneColorAsync(device.Id, zone.Index, new RgbColor(255, 0, 255));
+
+        MessageBox.Show(this,
+            $"Magenta an alle {device.Zones.Count} Zonen von „{device.Name}“ gesendet. Leuchten die Polychrome-Header jetzt magenta?",
+            "AetherRGB — ASRock-SMBus-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     // ===================== WLED aus der Effekte-Seite =====================
