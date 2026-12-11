@@ -281,6 +281,16 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- ASUS Aura Core -->
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <CheckBox x:Name="AsusAuraCoreEnabledCheck" Content="ASUS Aura Core (Tastatur / GA15DH-LED-Leiste, ohne OpenRGB)" FontWeight="SemiBold" />
+                                <TextBlock Text="Erkennt automatisch, ob eine Aura-Core-Tastatur (4 Zonen) oder eine GA15DH-Notebook-LED-Leiste (20 LEDs, echter Direct-Modus) angeschlossen ist — Protokoll 1:1 aus dem quelloffenen OpenRGB-Treiber übernommen, kein manuelles Eintragen von Vendor-/Produkt-ID nötig."
+                                           Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,10" />
+                                <Button x:Name="AsusAuraCoreTestButton" Content="Aura-Core-Test (alle LEDs magenta)" HorizontalAlignment="Left" Click="OnAsusAuraCoreTestClick" />
+                            </StackPanel>
+                        </Border>
+
                         <!-- WLED -->
                         <Border Style="{StaticResource Card}">
                             <StackPanel>

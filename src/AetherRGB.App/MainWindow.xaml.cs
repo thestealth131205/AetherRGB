@@ -32,6 +32,7 @@ using AetherRGB.Providers.Arctic;
 using AetherRGB.Providers.AmdWraithPrism;
 using AetherRGB.Providers.MsiMonitor;
 using AetherRGB.Providers.AsusLegacyUsb;
+using AetherRGB.Providers.AsusAuraCore;
 using AetherRGB.Providers.ZuoyaX51;
 using AetherRGB.Providers.Wled;
 
@@ -76,6 +77,7 @@ public partial class MainWindow : Window
     private WraithPrismDeviceProvider? _amdWraithPrismProvider;
     private MsiMonitorDeviceProvider? _msiMonitorProvider;
     private AsusLegacyUsbDeviceProvider? _asusLegacyUsbProvider;
+    private AuraCoreDeviceProvider? _asusAuraCoreProvider;
     private ZuoyaX51DeviceProvider? _zuoyaProvider;
     private readonly ZuoyaStore _zuoyaStore = ZuoyaStore.LoadOrCreate();
     private readonly MsiBoardInfo? _msiBoard = MsiBoardDetector.Detect();
@@ -394,6 +396,12 @@ public partial class MainWindow : Window
             _registry.Register(_asusLegacyUsbProvider);
         }
 
+        if (_config.AsusAuraCore.Enabled)
+        {
+            _asusAuraCoreProvider = new AuraCoreDeviceProvider();
+            _registry.Register(_asusAuraCoreProvider);
+        }
+
         if (_config.ZuoyaX51.Enabled)
         {
             _zuoyaProvider = new ZuoyaX51DeviceProvider(_zuoyaStore) { MaxFps = _config.ZuoyaX51.MaxFps };
@@ -542,6 +550,7 @@ public partial class MainWindow : Window
         AmdWraithPrismEnabledCheck.IsChecked = _config.AmdWraithPrism.Enabled;
         MsiMonitorEnabledCheck.IsChecked = _config.MsiMonitor.Enabled;
         AsusLegacyUsbEnabledCheck.IsChecked = _config.AsusLegacyUsb.Enabled;
+        AsusAuraCoreEnabledCheck.IsChecked = _config.AsusAuraCore.Enabled;
 
         HaEnabledCheck.IsChecked = _config.HomeAssistant.Enabled;
         HaUrlBox.Text = _config.HomeAssistant.BaseUrl;
@@ -618,6 +627,7 @@ public partial class MainWindow : Window
         _config.AmdWraithPrism.Enabled = AmdWraithPrismEnabledCheck.IsChecked == true;
         _config.MsiMonitor.Enabled = MsiMonitorEnabledCheck.IsChecked == true;
         _config.AsusLegacyUsb.Enabled = AsusLegacyUsbEnabledCheck.IsChecked == true;
+        _config.AsusAuraCore.Enabled = AsusAuraCoreEnabledCheck.IsChecked == true;
 
         _config.HomeAssistant.Enabled = HaEnabledCheck.IsChecked == true;
         _config.HomeAssistant.BaseUrl = string.IsNullOrWhiteSpace(HaUrlBox.Text) ? _config.HomeAssistant.BaseUrl : HaUrlBox.Text.Trim();
@@ -1405,6 +1415,38 @@ public partial class MainWindow : Window
             $"Magenta an {devices.Count} Gerät(e) gesendet ({string.Join(", ", devices.Select(d => d.Name))}). " +
             "Strix Claw zeigt dabei nur An/Aus bzw. Helligkeit, keine echte Farbe.",
             "AetherRGB — ASUS-Legacy-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    // ===================== ASUS-Aura-Core-Test =====================
+
+    private async void OnAsusAuraCoreTestClick(object sender, RoutedEventArgs e)
+    {
+        var provider = _asusAuraCoreProvider ?? new AuraCoreDeviceProvider();
+        if (provider != _asusAuraCoreProvider) provider.Log += (level, msg) => Log("[asusauracore] " + msg, level);
+
+        await provider.ConnectAsync();
+        if (!provider.IsConnected)
+        {
+            MessageBox.Show(this,
+                "Kein ASUS-Aura-Core-Gerät gefunden. Details siehe Log unten.",
+                "AetherRGB — Aura-Core-Test", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        var devices = await provider.GetDevicesAsync();
+        var device = devices.FirstOrDefault();
+        if (device is null)
+        {
+            MessageBox.Show(this, "Verbunden, aber keine Zonen gemeldet — siehe Log.",
+                "AetherRGB — Aura-Core-Test", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        await provider.SetZoneColorAsync(device.Id, 0, new RgbColor(255, 0, 255));
+
+        MessageBox.Show(this,
+            $"Magenta an alle {device.Zones[0].LedCount} LED(s) von „{device.Name}“ gesendet. Leuchtet das Gerät jetzt magenta?",
+            "AetherRGB — Aura-Core-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     // ===================== WLED aus der Effekte-Seite =====================
