@@ -36,6 +36,7 @@ using AetherRGB.Providers.AsusAuraCore;
 using AetherRGB.Providers.AsusAuraUsb;
 using AetherRGB.Providers.MsiMotherboard;
 using AetherRGB.Providers.AsRockSmbus;
+using AetherRGB.Providers.FanBus;
 using AetherRGB.Providers.ZuoyaX51;
 using AetherRGB.Providers.Wled;
 
@@ -84,6 +85,7 @@ public partial class MainWindow : Window
     private AuraUsbDeviceProvider? _asusAuraUsbProvider;
     private MsiMotherboardDeviceProvider? _msiMotherboardProvider;
     private AsRockSmbusDeviceProvider? _asRockSmbusProvider;
+    private FanBusDeviceProvider? _fanBusProvider;
     private ZuoyaX51DeviceProvider? _zuoyaProvider;
     private readonly ZuoyaStore _zuoyaStore = ZuoyaStore.LoadOrCreate();
     private readonly MsiBoardInfo? _msiBoard = MsiBoardDetector.Detect();
@@ -429,6 +431,12 @@ public partial class MainWindow : Window
             _registry.Register(_asRockSmbusProvider);
         }
 
+        if (_config.FanBus.Enabled)
+        {
+            _fanBusProvider = new FanBusDeviceProvider { ComPort = _config.FanBus.ComPort };
+            _registry.Register(_fanBusProvider);
+        }
+
         if (_config.ZuoyaX51.Enabled)
         {
             _zuoyaProvider = new ZuoyaX51DeviceProvider(_zuoyaStore) { MaxFps = _config.ZuoyaX51.MaxFps };
@@ -582,6 +590,8 @@ public partial class MainWindow : Window
         AsusAuraUsbLedCountBox.Text = _config.AsusAuraUsb.AddressableLedCountOverride > 0 ? _config.AsusAuraUsb.AddressableLedCountOverride.ToString() : "";
         MsiMotherboardEnabledCheck.IsChecked = _config.MsiMotherboard.Enabled;
         AsRockSmbusEnabledCheck.IsChecked = _config.AsRockSmbus.Enabled;
+        FanBusEnabledCheck.IsChecked = _config.FanBus.Enabled;
+        FanBusComPortBox.Text = _config.FanBus.ComPort;
 
         HaEnabledCheck.IsChecked = _config.HomeAssistant.Enabled;
         HaUrlBox.Text = _config.HomeAssistant.BaseUrl;
@@ -663,6 +673,8 @@ public partial class MainWindow : Window
         _config.AsusAuraUsb.AddressableLedCountOverride = int.TryParse(AsusAuraUsbLedCountBox.Text.Trim(), out var auraLeds) && auraLeds > 0 ? auraLeds : 30;
         _config.MsiMotherboard.Enabled = MsiMotherboardEnabledCheck.IsChecked == true;
         _config.AsRockSmbus.Enabled = AsRockSmbusEnabledCheck.IsChecked == true;
+        _config.FanBus.Enabled = FanBusEnabledCheck.IsChecked == true;
+        _config.FanBus.ComPort = FanBusComPortBox.Text.Trim();
 
         _config.HomeAssistant.Enabled = HaEnabledCheck.IsChecked == true;
         _config.HomeAssistant.BaseUrl = string.IsNullOrWhiteSpace(HaUrlBox.Text) ? _config.HomeAssistant.BaseUrl : HaUrlBox.Text.Trim();
@@ -1592,6 +1604,47 @@ public partial class MainWindow : Window
         MessageBox.Show(this,
             $"Magenta an alle {device.Zones.Count} Zonen von „{device.Name}“ gesendet. Leuchten die Polychrome-Header jetzt magenta?",
             "AetherRGB — ASRock-SMBus-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    // ===================== FanBus-Test (TTL-Serial-Lüfter-/LED-Hub) =====================
+
+    private async void OnFanBusTestClick(object sender, RoutedEventArgs e)
+    {
+        var comPort = FanBusComPortBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(comPort))
+        {
+            MessageBox.Show(this, "Bitte zuerst den COM-Port eintragen (siehe Geräte-Manager).",
+                "AetherRGB — FanBus-Test", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var provider = _fanBusProvider ?? new FanBusDeviceProvider { ComPort = comPort };
+        if (provider != _fanBusProvider) provider.Log += (level, msg) => Log("[fanbus] " + msg, level);
+
+        await provider.ConnectAsync();
+        if (!provider.IsConnected)
+        {
+            MessageBox.Show(this,
+                $"Port {comPort} konnte nicht geöffnet werden. Details siehe Log unten.",
+                "AetherRGB — FanBus-Test", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        var devices = await provider.GetDevicesAsync();
+        if (devices.Count == 0)
+        {
+            MessageBox.Show(this, "Verbunden, aber kein FanBus-Hub gefunden — siehe Log.",
+                "AetherRGB — FanBus-Test", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        foreach (var device in devices)
+            foreach (var zone in device.Zones)
+                await provider.SetZoneColorAsync(device.Id, zone.Index, new RgbColor(255, 0, 255));
+
+        MessageBox.Show(this,
+            $"Magenta an {devices.Count} FanBus-Gerät(e) gesendet. Leuchten die LEDs jetzt magenta?",
+            "AetherRGB — FanBus-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     // ===================== WLED aus der Effekte-Seite =====================

@@ -325,6 +325,20 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- FanBus-Lüfter-/LED-Hub (TTL-Serial) -->
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <CheckBox x:Name="FanBusEnabledCheck" Content="FanBus-Lüfter-/LED-Hub (TTL-Serial, ohne OpenRGB)" FontWeight="SemiBold" />
+                                <TextBlock Text="Eigenständiger Fan-/LED-Hub über eine reine TTL-Serial-Schnittstelle (38400 Baud) — kein Chipsatz-/SMBus-Zugriff, kein Risiko für andere Mainboard-Komponenten. Protokoll 1:1 aus dem quelloffenen OpenRGB-Treiber übernommen. Da ein TTL-Serial-Gerät sich nicht über eine Vendor-/Produkt-ID meldet, muss der COM-Port unten manuell eingetragen werden (siehe Geräte-Manager → Anschlüsse)."
+                                           Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,10" />
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                    <TextBlock Text="COM-Port:" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <TextBox x:Name="FanBusComPortBox" Width="90" Tag="z.B. COM5" />
+                                </StackPanel>
+                                <Button x:Name="FanBusTestButton" Content="FanBus-Test (alle gefundenen LEDs magenta)" HorizontalAlignment="Left" Click="OnFanBusTestClick" />
+                            </StackPanel>
+                        </Border>
+
                         <!-- WLED -->
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
