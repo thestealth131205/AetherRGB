@@ -305,6 +305,16 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- MSI Mystic Light Mainboard (112-Byte, verifiziertes HID-Protokoll) -->
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <CheckBox x:Name="MsiMotherboardEnabledCheck" Content="MSI Mystic-Light-Mainboard (112-Byte-Generation, verifiziertes HID-Protokoll, ohne OpenRGB)" FontWeight="SemiBold" />
+                                <TextBlock Text="Steuert JRGB1-, JRAINBOW1-, JCORSAIR-Header und die Onboard-LED-Kette direkt per USB-HID — Protokoll 1:1 aus dem quelloffenen OpenRGB-Treiber übernommen, verifiziert (nicht geraten wie der ältere Mystic-Light-Rateversuch weiter unten). Deckt nur die älteste/kleinste Paket-Generation (112 Byte) ab; Boards mit 162-/185-/761-Byte-Paketen werden hier (noch) nicht erkannt."
+                                           Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,10" />
+                                <Button x:Name="MsiMotherboardTestButton" Content="MSI-Mainboard-Test (alle Zonen magenta)" HorizontalAlignment="Left" Click="OnMsiMotherboardTestClick" />
+                            </StackPanel>
+                        </Border>
+
                         <!-- WLED -->
                         <Border Style="{StaticResource Card}">
                             <StackPanel>

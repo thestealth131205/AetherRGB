@@ -260,6 +260,40 @@ public sealed class AsRockPolychromeConfig
     public bool Enabled { get; set; } = true;
 }
 
+/// <summary>MSI-Mystic-Light-Mainboard, 112-Byte-Feature-Report-Generation, ohne OpenRGB. Protokoll
+/// 1:1 aus dem quelloffenen OpenRGB-Treiber übernommen (siehe
+/// <see cref="AetherRGB.Providers.MsiMotherboard.MsiMotherboard112Protocol"/>) — standardmäßig aktiv,
+/// wie die anderen verifizierten (nicht geratenen) Hersteller-Protokolle. Tritt neben, nicht statt,
+/// den älteren Rateversuch in <see cref="MsiMysticLightConfig"/>.</summary>
+public sealed class MsiMotherboardConfig
+{
+    public bool Enabled { get; set; } = true;
+}
+
+/// <summary>ASRock-Mainboard-SMBus-Controller (Polychrome v2, Chipsatz-SMBus-Adresse 0x6A), ohne
+/// OpenRGB. Protokoll 1:1 aus dem quelloffenen OpenRGB-Treiber übernommen (siehe
+/// <see cref="AetherRGB.Providers.AsRockSmbus.AsRockPolychromeV2SmBusProtocol"/>) — ANDERS als die
+/// übrigen verifizierten Protokolle hier standardmäßig DEAKTIVIERT (Opt-in), weil SMBus auch von
+/// Sensoren/EEPROMs auf dem Mainboard genutzt wird und ein fehlerhafter Zugriff im ungünstigsten Fall
+/// das Board beschädigen kann. Braucht zusätzlich den separat zu installierenden PawnIO-Treiber
+/// (GPL, signierter Windows-Kernel-Treiber von namazso, https://github.com/namazso/PawnIO) — AetherRGB
+/// bringt ihn NICHT mit und installiert ihn nicht automatisch.</summary>
+public sealed class AsRockSmbusConfig
+{
+    public bool Enabled { get; set; } = false;
+}
+
+/// <summary>FanBus-Lüfter-/LED-Hub (serielle TTL-Schnittstelle, 38400 Baud), ohne OpenRGB. Protokoll
+/// 1:1 aus dem quelloffenen, verifizierten OpenRGB-Treiber übernommen (siehe
+/// <see cref="AetherRGB.Providers.FanBus.FanBusProtocol"/>). Der COM-Port muss manuell angegeben
+/// werden — anders als USB-HID meldet sich ein TTL-Serial-Gerät nicht über eine Vendor-/Produkt-ID,
+/// Windows vergibt nur einen COM-Port, den der Nutzer im Geräte-Manager nachsehen muss.</summary>
+public sealed class FanBusConfig
+{
+    public bool Enabled { get; set; }
+    public string ComPort { get; set; } = "";
+}
+
 /// <summary>Zuoya-X51-Tastatur (Bereich „Tastaturen“): ein-/ausschalten und Bildrate für Live-Effekte.
 /// Profile und Makros liegen separat in %APPDATA%\AetherRGB\zuoyax51.json.</summary>
 public sealed class ZuoyaX51Config
@@ -353,7 +387,10 @@ public sealed class AppConfig
     public AsusLegacyUsbConfig AsusLegacyUsb { get; set; } = new();
     public AsusAuraCoreConfig AsusAuraCore { get; set; } = new();
     public AsusAuraUsbConfig AsusAuraUsb { get; set; } = new();
+    public MsiMotherboardConfig MsiMotherboard { get; set; } = new();
     public AsRockPolychromeConfig AsRockPolychrome { get; set; } = new();
+    public AsRockSmbusConfig AsRockSmbus { get; set; } = new();
+    public FanBusConfig FanBus { get; set; } = new();
     public ZuoyaX51Config ZuoyaX51 { get; set; } = new();
     public ScreenSyncConfig ScreenSync { get; set; } = new();
     public SensorPanelConfig SensorPanel { get; set; } = new();

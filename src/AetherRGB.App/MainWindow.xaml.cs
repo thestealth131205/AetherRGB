@@ -34,6 +34,7 @@ using AetherRGB.Providers.MsiMonitor;
 using AetherRGB.Providers.AsusLegacyUsb;
 using AetherRGB.Providers.AsusAuraCore;
 using AetherRGB.Providers.AsusAuraUsb;
+using AetherRGB.Providers.MsiMotherboard;
 using AetherRGB.Providers.ZuoyaX51;
 using AetherRGB.Providers.Wled;
 
@@ -80,6 +81,7 @@ public partial class MainWindow : Window
     private AsusLegacyUsbDeviceProvider? _asusLegacyUsbProvider;
     private AuraCoreDeviceProvider? _asusAuraCoreProvider;
     private AuraUsbDeviceProvider? _asusAuraUsbProvider;
+    private MsiMotherboardDeviceProvider? _msiMotherboardProvider;
     private ZuoyaX51DeviceProvider? _zuoyaProvider;
     private readonly ZuoyaStore _zuoyaStore = ZuoyaStore.LoadOrCreate();
     private readonly MsiBoardInfo? _msiBoard = MsiBoardDetector.Detect();
@@ -410,6 +412,12 @@ public partial class MainWindow : Window
             _registry.Register(_asusAuraUsbProvider);
         }
 
+        if (_config.MsiMotherboard.Enabled)
+        {
+            _msiMotherboardProvider = new MsiMotherboardDeviceProvider();
+            _registry.Register(_msiMotherboardProvider);
+        }
+
         if (_config.ZuoyaX51.Enabled)
         {
             _zuoyaProvider = new ZuoyaX51DeviceProvider(_zuoyaStore) { MaxFps = _config.ZuoyaX51.MaxFps };
@@ -561,6 +569,7 @@ public partial class MainWindow : Window
         AsusAuraCoreEnabledCheck.IsChecked = _config.AsusAuraCore.Enabled;
         AsusAuraUsbEnabledCheck.IsChecked = _config.AsusAuraUsb.Enabled;
         AsusAuraUsbLedCountBox.Text = _config.AsusAuraUsb.AddressableLedCountOverride > 0 ? _config.AsusAuraUsb.AddressableLedCountOverride.ToString() : "";
+        MsiMotherboardEnabledCheck.IsChecked = _config.MsiMotherboard.Enabled;
 
         HaEnabledCheck.IsChecked = _config.HomeAssistant.Enabled;
         HaUrlBox.Text = _config.HomeAssistant.BaseUrl;
@@ -640,6 +649,7 @@ public partial class MainWindow : Window
         _config.AsusAuraCore.Enabled = AsusAuraCoreEnabledCheck.IsChecked == true;
         _config.AsusAuraUsb.Enabled = AsusAuraUsbEnabledCheck.IsChecked == true;
         _config.AsusAuraUsb.AddressableLedCountOverride = int.TryParse(AsusAuraUsbLedCountBox.Text.Trim(), out var auraLeds) && auraLeds > 0 ? auraLeds : 30;
+        _config.MsiMotherboard.Enabled = MsiMotherboardEnabledCheck.IsChecked == true;
 
         _config.HomeAssistant.Enabled = HaEnabledCheck.IsChecked == true;
         _config.HomeAssistant.BaseUrl = string.IsNullOrWhiteSpace(HaUrlBox.Text) ? _config.HomeAssistant.BaseUrl : HaUrlBox.Text.Trim();
@@ -1495,6 +1505,39 @@ public partial class MainWindow : Window
         MessageBox.Show(this,
             $"Magenta an alle {device.Zones.Count} Kanäle von „{device.Name}“ gesendet. Leuchten RGB-Header/ARGB-Strips jetzt magenta?",
             "AetherRGB — Aura-USB-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    // ===================== MSI-Mainboard-Test (112-Byte, verifiziertes Protokoll) =====================
+
+    private async void OnMsiMotherboardTestClick(object sender, RoutedEventArgs e)
+    {
+        var provider = _msiMotherboardProvider ?? new MsiMotherboardDeviceProvider();
+        if (provider != _msiMotherboardProvider) provider.Log += (level, msg) => Log("[msimotherboard] " + msg, level);
+
+        await provider.ConnectAsync();
+        if (!provider.IsConnected)
+        {
+            MessageBox.Show(this,
+                "Kein 112-Byte-MSI-Mystic-Light-Controller gefunden. Details siehe Log unten.",
+                "AetherRGB — MSI-Mainboard-Test", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        var devices = await provider.GetDevicesAsync();
+        var device = devices.FirstOrDefault();
+        if (device is null)
+        {
+            MessageBox.Show(this, "Verbunden, aber keine Zonen gemeldet — siehe Log.",
+                "AetherRGB — MSI-Mainboard-Test", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        foreach (var zone in device.Zones)
+            await provider.SetZoneColorAsync(device.Id, zone.Index, new RgbColor(255, 0, 255));
+
+        MessageBox.Show(this,
+            $"Magenta an alle {device.Zones.Count} Zonen von „{device.Name}“ gesendet. Leuchten JRGB1/JRAINBOW1/JCORSAIR/Onboard-LEDs jetzt magenta?",
+            "AetherRGB — MSI-Mainboard-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     // ===================== WLED aus der Effekte-Seite =====================
