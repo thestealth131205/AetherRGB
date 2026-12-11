@@ -241,6 +241,16 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- Arctic RGB Controller -->
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <CheckBox x:Name="ArcticEnabledCheck" Content="Arctic RGB Controller (4-Kanal-LED-Strip, CH341-USB-Seriell, ohne OpenRGB)" FontWeight="SemiBold" />
+                                <TextBlock Text="Steuert den Arctic-4-Kanal-RGB-Controller direkt über den seriellen CH341-USB-Adapter — Protokoll 1:1 aus dem quelloffenen OpenRGB-Treiber übernommen, kein manuelles Eintragen von Vendor-/Produkt-ID nötig. Ein angeschlossener Controller taucht beim nächsten „Geräte suchen“ von selbst auf."
+                                           Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,10" />
+                                <Button x:Name="ArcticTestButton" Content="Arctic-Test (alle Kanäle magenta)" HorizontalAlignment="Left" Click="OnArcticTestClick" />
+                            </StackPanel>
+                        </Border>
+
                         <!-- WLED -->
                         <Border Style="{StaticResource Card}">
                             <StackPanel>

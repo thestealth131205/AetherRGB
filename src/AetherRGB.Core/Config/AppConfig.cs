@@ -197,6 +197,14 @@ public sealed class NollieConfig
     public int LedsPerChannelOverride { get; set; }
 }
 
+/// <summary>Arctic-4-Kanal-RGB-Controller (CH341-USB-Seriell-Adapter), ohne OpenRGB. Protokoll ist
+/// 1:1 aus dem quelloffenen, verifizierten OpenRGB-Treiber übernommen (siehe
+/// <see cref="AetherRGB.Providers.Arctic.ArcticProtocol"/>) — deshalb standardmäßig aktiv.</summary>
+public sealed class ArcticConfig
+{
+    public bool Enabled { get; set; } = true;
+}
+
 /// <summary>ASRock-Polychrome-USB-Mainboard per eigenem USB/HID-Protokoll, ohne OpenRGB. Wie beim
 /// Nollie-Hub ist das Protokoll kein Rateversuch, sondern 1:1 aus dem quelloffenen, verifizierten
 /// OpenRGB-Treiber übernommen — deshalb standardmäßig aktiv, ganz ohne manuelle Eingabe.</summary>
@@ -292,6 +300,7 @@ public sealed class AppConfig
     public MsiMysticLightConfig MsiMysticLight { get; set; } = new();
     public RedragonConfig Redragon { get; set; } = new();
     public NollieConfig Nollie { get; set; } = new();
+    public ArcticConfig Arctic { get; set; } = new();
     public AsRockPolychromeConfig AsRockPolychrome { get; set; } = new();
     public ZuoyaX51Config ZuoyaX51 { get; set; } = new();
     public ScreenSyncConfig ScreenSync { get; set; } = new();

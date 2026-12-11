@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>AetherRGB.Providers.Arctic</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AetherRGB.Core\AetherRGB.Core.csproj" />
+    <!-- Arctic-Controller hängt als CH341-USB-Seriell-Adapter am System, kein HID-Gerät —
+         System.IO.Ports ist unter .NET 8 ein eigenständiges NuGet-Paket, kein impliziter Teil der SDK. -->
+    <PackageReference Include="System.IO.Ports" Version="8.0.0" />
+    <!-- Für die VID/PID-zu-COM-Port-Zuordnung über WMI (Win32_PnPEntity). -->
+    <PackageReference Include="System.Management" Version="8.0.0" />
+  </ItemGroup>
+
+</Project>

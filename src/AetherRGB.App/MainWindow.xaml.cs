@@ -28,6 +28,7 @@ using AetherRGB.Providers.OpenRGB;
 using AetherRGB.Providers.Redragon;
 using AetherRGB.Providers.Nollie;
 using AetherRGB.Providers.AsRockPolychrome;
+using AetherRGB.Providers.Arctic;
 using AetherRGB.Providers.ZuoyaX51;
 using AetherRGB.Providers.Wled;
 
@@ -68,6 +69,7 @@ public partial class MainWindow : Window
     private RedragonDeviceProvider? _redragonProvider;
     private NollieDeviceProvider? _nollieProvider;
     private PolychromeDeviceProvider? _polychromeProvider;
+    private ArcticDeviceProvider? _arcticProvider;
     private ZuoyaX51DeviceProvider? _zuoyaProvider;
     private readonly ZuoyaStore _zuoyaStore = ZuoyaStore.LoadOrCreate();
     private readonly MsiBoardInfo? _msiBoard = MsiBoardDetector.Detect();
@@ -362,6 +364,12 @@ public partial class MainWindow : Window
             _registry.Register(_polychromeProvider);
         }
 
+        if (_config.Arctic.Enabled)
+        {
+            _arcticProvider = new ArcticDeviceProvider();
+            _registry.Register(_arcticProvider);
+        }
+
         if (_config.ZuoyaX51.Enabled)
         {
             _zuoyaProvider = new ZuoyaX51DeviceProvider(_zuoyaStore) { MaxFps = _config.ZuoyaX51.MaxFps };
@@ -506,6 +514,7 @@ public partial class MainWindow : Window
         NollieLedsPerChannelBox.Text = _config.Nollie.LedsPerChannelOverride > 0 ? _config.Nollie.LedsPerChannelOverride.ToString() : "";
 
         PolychromeEnabledCheck.IsChecked = _config.AsRockPolychrome.Enabled;
+        ArcticEnabledCheck.IsChecked = _config.Arctic.Enabled;
 
         HaEnabledCheck.IsChecked = _config.HomeAssistant.Enabled;
         HaUrlBox.Text = _config.HomeAssistant.BaseUrl;
@@ -578,6 +587,7 @@ public partial class MainWindow : Window
         _config.Nollie.LedsPerChannelOverride = int.TryParse(NollieLedsPerChannelBox.Text.Trim(), out var nollieLeds) && nollieLeds > 0 ? nollieLeds : 0;
 
         _config.AsRockPolychrome.Enabled = PolychromeEnabledCheck.IsChecked == true;
+        _config.Arctic.Enabled = ArcticEnabledCheck.IsChecked == true;
 
         _config.HomeAssistant.Enabled = HaEnabledCheck.IsChecked == true;
         _config.HomeAssistant.BaseUrl = string.IsNullOrWhiteSpace(HaUrlBox.Text) ? _config.HomeAssistant.BaseUrl : HaUrlBox.Text.Trim();
@@ -1232,6 +1242,40 @@ public partial class MainWindow : Window
             $"Magenta an alle {device.Zones.Count} Zone(n) von „{device.Name}“ gesendet. " +
             "Leuchten RGB-Header, ARGB-Strips und Onboard-LEDs jetzt magenta?",
             "AetherRGB — Polychrome-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    // ===================== Arctic-RGB-Controller-Test =====================
+
+    private async void OnArcticTestClick(object sender, RoutedEventArgs e)
+    {
+        var provider = _arcticProvider ?? new ArcticDeviceProvider();
+        if (provider != _arcticProvider) provider.Log += (level, msg) => Log("[arctic] " + msg, level);
+
+        await provider.ConnectAsync();
+        if (!provider.IsConnected)
+        {
+            MessageBox.Show(this,
+                "Kein Arctic-RGB-Controller gefunden (CH341-USB-Seriell-Adapter mit gültiger IDENTIFY-Antwort). " +
+                "Details siehe Log unten.",
+                "AetherRGB — Arctic-Test", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        var devices = await provider.GetDevicesAsync();
+        var device = devices.FirstOrDefault();
+        if (device is null)
+        {
+            MessageBox.Show(this, "Verbunden, aber keine Zonen gemeldet — siehe Log.",
+                "AetherRGB — Arctic-Test", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        foreach (var zone in device.Zones)
+            await provider.SetZoneColorAsync(device.Id, zone.Index, new RgbColor(255, 0, 255));
+
+        MessageBox.Show(this,
+            $"Magenta an alle {device.Zones.Count} Kanäle von „{device.Name}“ gesendet. Leuchten die LED-Strips jetzt magenta?",
+            "AetherRGB — Arctic-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     // ===================== WLED aus der Effekte-Seite =====================

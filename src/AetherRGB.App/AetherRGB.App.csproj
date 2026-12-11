@@ -69,6 +69,7 @@
     <ProjectReference Include="..\AetherRGB.Providers.ZuoyaX51\AetherRGB.Providers.ZuoyaX51.csproj" />
     <ProjectReference Include="..\AetherRGB.Providers.Nollie\AetherRGB.Providers.Nollie.csproj" />
     <ProjectReference Include="..\AetherRGB.Providers.AsRockPolychrome\AetherRGB.Providers.AsRockPolychrome.csproj" />
+    <ProjectReference Include="..\AetherRGB.Providers.Arctic\AetherRGB.Providers.Arctic.csproj" />
     <ProjectReference Include="..\AetherRGB.Api\AetherRGB.Api.csproj" />
   </ItemGroup>
 
