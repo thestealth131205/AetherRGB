@@ -20,6 +20,10 @@ public sealed class SensorPanelService : IDisposable
     /// <summary>Vom Editor: dieses (ungespeicherte) Panel statt der Datei auf dem Display zeigen.</summary>
     private SensorPanelDocument? _livePreview;
     private bool _hiddenByUser;
+    /// <summary>Gerätename des Monitors, auf dem das Panel gerade (oder zuletzt) läuft. Solange gesetzt,
+    /// bleibt die Anzeige an diesen Monitor gebunden — verschwindet er kurz (z. B. USB-Display initialisiert
+    /// sich neu), wird pausiert statt auf einen anderen Monitor zu wandern; kommt er zurück, geht's dort weiter.</summary>
+    private string? _activeDeviceName;
 
     public SensorPanelStore Store { get; } = new();
     public SensorPanelRenderer DisplayRenderer { get; }
@@ -49,6 +53,7 @@ public sealed class SensorPanelService : IDisposable
     public void Apply()
     {
         _hiddenByUser = false;
+        _activeDeviceName = null; // Neu bewerten (App-Start oder Einstellungen gespeichert, z. B. anderer Monitor gewählt).
         ApplySources();
         ApplyWindow();
     }
@@ -89,6 +94,8 @@ public sealed class SensorPanelService : IDisposable
         var cfg = _config();
         if (!cfg.DisplayEnabled) return "Anzeige auf dem Zweitdisplay ist aus.";
         if (_hiddenByUser) return "Panel ausgeblendet (Rechtsklick → „Panel ausblenden“). „Speichern“ in den Einstellungen zeigt es wieder.";
+        if (_window is null && _activeDeviceName is not null)
+            return $"Pausiert — Monitor {_activeDeviceName} ist gerade nicht da (Reinit/getrennt?). Läuft automatisch weiter, sobald er wiederkommt.";
         if (_window is null) return "Kein passender Monitor gefunden — ist das Display angeschlossen und unter Windows als „Erweitern“ eingerichtet?";
         var s = Forms.Screen.AllScreens.FirstOrDefault(x => x.DeviceName == _window.DeviceName);
         return $"Läuft auf {_window.DeviceName}" + (s is null ? "" : $" ({s.Bounds.Width} × {s.Bounds.Height})") + $" — Panel „{_window.Document?.Name}“.";
@@ -104,6 +111,10 @@ public sealed class SensorPanelService : IDisposable
     {
         var cfg = _config();
         var screens = Forms.Screen.AllScreens;
+        // Bereits aktiver Monitor: daran festhalten, auch wenn er gerade fehlt (siehe ApplyWindow) —
+        // sonst würde ein kurz verschwindender Monitor (Reinit) die Anzeige auf einen anderen wandern lassen.
+        if (_activeDeviceName is not null)
+            return screens.FirstOrDefault(s => string.Equals(s.DeviceName, _activeDeviceName, StringComparison.OrdinalIgnoreCase));
         if (!string.IsNullOrEmpty(cfg.Monitor))
             return screens.FirstOrDefault(s => string.Equals(s.DeviceName, cfg.Monitor, StringComparison.OrdinalIgnoreCase));
         // Automatisch nie den Hauptmonitor zudecken.
@@ -129,13 +140,16 @@ public sealed class SensorPanelService : IDisposable
             {
                 _window.Close();
                 _window = null;
-                Log("Sensor-Panel: Anzeige auf dem Zweitdisplay beendet.");
+                Log(_activeDeviceName is not null
+                    ? $"Sensor-Panel: Monitor {_activeDeviceName} ist gerade nicht da (Reinit/getrennt?) — Anzeige pausiert, bis er zurückkommt."
+                    : "Sensor-Panel: Anzeige auf dem Zweitdisplay beendet.");
             }
-            else if (cfg.DisplayEnabled && !_hiddenByUser)
+            else if (cfg.DisplayEnabled && !_hiddenByUser && _activeDeviceName is null)
                 Log("Sensor-Panel: kein Monitor für das Panel gefunden (Zweitdisplay angeschlossen und als erweiterter Bildschirm eingerichtet?).", LogLevel.Warning);
             StatusChanged?.Invoke();
             return;
         }
+        _activeDeviceName = screen.DeviceName;
         if (_window is null)
         {
             _window = new SensorPanelWindow(DisplayRenderer, screen, cfg.Fps, cfg.Topmost);
