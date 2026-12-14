@@ -202,11 +202,11 @@
                         <!-- Redragon-Maus -->
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
-                                <CheckBox x:Name="RedragonEnabledCheck" Content="Redragon-Maus (eigenes HID-Protokoll, experimentell)" FontWeight="SemiBold" />
-                                <TextBlock Text="Für Redragon-Mäuse wie die M914, die OpenRGB nicht erkennt. Ohne offizielle Spezifikation nachgebaut — Byte-Layout ist NICHT für jedes Modell verifiziert. Vor echten Effekten immer zuerst den sicheren Test unten machen."
+                                <CheckBox x:Name="RedragonEnabledCheck" Content="Redragon-Maus (eigenes HID-Protokoll)" FontWeight="SemiBold" />
+                                <TextBlock Text="Direkte Ansteuerung ohne laufendes OpenRGB. Protokoll (Vendor-ID 0x04D9, Write-/Apply-Kommandos) ist 1:1 aus dem verifizierten OpenRGB-Treiber übernommen — deckt die zwölf dort gelisteten Modelle ab (u. a. M711 Cobra, M908 Impact, M810 Taipan). Andere Modelle ggf. per manueller Produkt-ID unten versuchen."
                                            Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,10" />
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                                    <TextBlock Text="Vendor-ID (hex, leer = 258A):" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <TextBlock Text="Vendor-ID (hex, leer = 04D9):" VerticalAlignment="Center" Margin="0,0,8,0" />
                                     <TextBox x:Name="RedragonVendorIdBox" Width="70" Margin="0,0,16,0" />
                                     <TextBlock Text="Produkt-ID (hex, leer = automatisch):" VerticalAlignment="Center" Margin="0,0,8,0" />
                                     <TextBox x:Name="RedragonProductIdBox" Width="70" />

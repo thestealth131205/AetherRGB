@@ -12,6 +12,13 @@ public sealed class CoolingController : IDisposable
     private const int MaxStepPercent = 4;
     private const int MinResendDiff = 2;
 
+    /// <summary>Ab dieser GPU-Last (anhaltend <see cref="GpuBoostSustainedMs"/>) legen kurvenbasierte Lüfter
+    /// zusätzlich <see cref="GpuBoostPercent"/> drauf — eine kurze Lastspitze reicht nicht, erst eine echte
+    /// Dauerlast (z. B. Gaming-Session) soll die Kurve nach oben verschieben.</summary>
+    private const double GpuBoostLoadThreshold = 65.0;
+    private const int GpuBoostSustainedMs = 120_000;
+    private const int GpuBoostPercent = 5;
+
     private readonly IFanControlSource _source;
     private readonly SensorHub _hub;
     private readonly Func<CoolingConfig> _config;
@@ -19,6 +26,8 @@ public sealed class CoolingController : IDisposable
     private readonly AutoResetEvent _wake = new(false);
     private Thread? _thread;
     private volatile bool _stop;
+    private DateTime? _gpuHighLoadSinceUtc;
+    private bool _gpuBoostLogged;
 
     public event Action<LogLevel, string>? Log;
     /// <summary>Nach jedem Takt (für die Oberfläche) — aktuelle Lüfter mit Drehzahl/Ansteuerung.</summary>
@@ -71,6 +80,8 @@ public sealed class CoolingController : IDisposable
         }
         LastFans = fans;
 
+        bool gpuBoost = IsGpuBoostActive();
+
         foreach (var fan in fans)
         {
             if (!fan.Controllable) continue;
@@ -80,6 +91,9 @@ public sealed class CoolingController : IDisposable
             int target = profile.Mode == CoolingFanMode.Manual
                 ? profile.ManualPercent
                 : FanCurve.Evaluate(profile.Curve, ReadTemp(profile));
+
+            if (gpuBoost && profile.Mode != CoolingFanMode.Manual)
+                target = Math.Clamp(target + GpuBoostPercent, 0, 100);
 
             if (!_currentPercent.TryGetValue(fan.Id, out var current))
                 current = fan.Percent ?? target;
@@ -96,6 +110,33 @@ public sealed class CoolingController : IDisposable
             _currentPercent[fan.Id] = next;
         }
         Updated?.Invoke();
+    }
+
+    /// <summary>true, wenn die GPU-Last seit mindestens <see cref="GpuBoostSustainedMs"/> ununterbrochen über
+    /// <see cref="GpuBoostLoadThreshold"/> liegt (keine Kern-/Engine-Last wie VRAM, nur die eigentliche GPU-Last).
+    /// Ohne erkannte GPU-Last-Sensor bleibt der Boost aus.</summary>
+    private bool IsGpuBoostActive()
+    {
+        var gpu = _hub.Snapshot.Values.FirstOrDefault(v =>
+            v.IsNumeric && v.Group == SensorGroups.Gpu &&
+            v.Id.EndsWith("/load", StringComparison.OrdinalIgnoreCase) &&
+            !v.Id.Contains("vram", StringComparison.OrdinalIgnoreCase));
+
+        if (gpu is null || gpu.Value!.Value < GpuBoostLoadThreshold)
+        {
+            _gpuHighLoadSinceUtc = null;
+            if (_gpuBoostLogged) { Log?.Invoke(LogLevel.Info, "Kühlung: GPU-Last-Boost beendet."); _gpuBoostLogged = false; }
+            return false;
+        }
+
+        _gpuHighLoadSinceUtc ??= DateTime.UtcNow;
+        bool active = (DateTime.UtcNow - _gpuHighLoadSinceUtc.Value).TotalMilliseconds >= GpuBoostSustainedMs;
+        if (active && !_gpuBoostLogged)
+        {
+            Log?.Invoke(LogLevel.Info, $"Kühlung: GPU-Last seit über 2 Min. über {GpuBoostLoadThreshold:0} % — Kurve um +{GpuBoostPercent} % angehoben.");
+            _gpuBoostLogged = true;
+        }
+        return active;
     }
 
     /// <summary>Temperatur für die Kurve: die eingestellte Sensor-ID, sonst die erste gefundene CPU-Temperatur,

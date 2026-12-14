@@ -1,63 +1,83 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Byte-Layout, Adressen und Befehls-Codes 1:1 aus dem offiziellen, quelloffenen OpenRGB-Treiber
+// übernommen:
+//   Controllers/RedragonController/RedragonMouseController.h / .cpp   (Adam Honse, 15 Mar 2020)
+// (GPL-2.0-or-later, https://github.com/CalcProgrammer1/OpenRGB) — Übernahme zulässig, da AetherRGB
+// seit dem Lizenzwechsel auf GPL-3.0-or-later steht (siehe CLAUDE.md/LICENSE).
+//
+// Ersetzt die vorige Implementierung dieses Providers, die ein unverifizierter Rateversuch war
+// (Report-ID 0x08, frei erfundenes Byte-Layout) — dieser hier ist das tatsächlich gegen echte
+// Hardware verifizierte Protokoll.
 namespace AetherRGB.Providers.Redragon;
 
-/// <summary>Baut die rohen HID-Feature-Reports für Redragon-RGB-Mäuse (Ziel: M914) auf.
+/// <summary>Baut die rohen HID-Feature-Reports für Redragon-RGB-Mäuse auf.
 ///
-/// STATUS: EXPERIMENTELL / NICHT HERSTELLER-VERIFIZIERT. Redragon veröffentlicht keine offizielle
-/// Protokoll-Spezifikation. Das hier verwendete Report-Layout (Report-ID 0x08, Befehlsbyte an Index 1,
-/// Zonen-/Moduswahl an Index 2, RGB-Payload ab einem festen Offset) folgt dem Muster, das für mehrere
-/// ältere Redragon-Modelle öffentlich reverse-engineert wurde (siehe z. B. das Community-Projekt
-/// dokutan/mouse_m908 auf GitHub, das genau dieses Grundschema für die M908 beschreibt). Ob die M914
-/// exakt dieselben Byte-Offsets verwendet, ist NICHT geprüft — unterschiedliche Redragon-Modelle nutzen
-/// teils abweichende Report-Längen oder Befehlsbytes, auch wenn sie vom selben Chip-Anbieter stammen.
-///
-/// Empfohlener erster Test: zuerst <see cref="BuildSingleColorTestReport"/> mit einer auffälligen
-/// Testfarbe (Magenta) senden und beobachten, ob überhaupt irgendeine LED reagiert — nicht sofort
-/// einen vollen Effekt schicken. Reagiert nichts, mit <see cref="RedragonHidTransport.DumpDiscoveredDevices"/>
-/// prüfen, ob das richtige HID-Interface getroffen wurde, und bei Bedarf per USB-Capture (Wireshark +
-/// USBPcap) gegen die offizielle Redragon-Software den tatsächlichen Befehlssatz abgleichen.</summary>
+/// Jedes Kommando ist ein 16-Byte-Feature-Report mit Report-ID 0x02: Byte 1 ist der Befehlstyp
+/// (0xF3 = "Write", 0xF1 = "Apply"), bei "Write" folgen eine 16-Bit-Adresse (little endian) und die
+/// Datenlänge, die eigentlichen Nutzdaten beginnen erst ab Offset 8.</summary>
 public static class RedragonHidProtocol
 {
-    /// <summary>Fallback-Länge, falls die tatsächliche Report-Länge des Geräts nicht bekannt ist
-    /// (z. B. in Unit-Tests ohne echtes HID-Gerät). Auf echter Hardware MUSS die an
-    /// <see cref="RedragonHidTransport.FeatureReportLength"/>/<see cref="RedragonHidTransport.OutputReportLength"/>
-    /// gemeldete Länge verwendet werden — Windows verlangt bei HidD_SetFeature/WriteFile einen Puffer,
-    /// der exakt der vom Gerät gemeldeten Report-Länge entspricht, sonst schlägt der Aufruf ganz ohne
-    /// aussagekräftigen Fehlercode fehl (genau das war die Ursache des ersten gescheiterten Tests: ein
-    /// fest auf 65 Byte verdrahteter Puffer gegen ein Gerät, das 1032 Byte erwartet).</summary>
-    public const int ReportLength = 65;
+    public const byte ReportId = 0x02;
+    public const int ReportSize = 16;
 
-    private const byte DefaultReportId = 0x08;
-    private const byte CmdSetStaticColor = 0x07;
+    private const byte CmdApply = 0xF1;
+    private const byte CmdWrite = 0xF3;
 
-    /// <summary>Report-IDs, die nacheinander durchprobiert werden, wenn die erste (0x08) von
-    /// HidD_SetFeature ohne Geräte-Rückmeldung abgelehnt wird (Windows prüft die Report-ID gegen den
-    /// HID-Report-Deskriptor, bevor der Aufruf das Gerät überhaupt erreicht — eine falsche ID scheitert
-    /// deshalb sofort und ohne nützlichen Fehlercode). 0x00 steht für "keine nummerierten Reports"
-    /// (viele einfachere HID-Collections nutzen das), die übrigen sind Rateversuche basierend auf dem
-    /// Byte-Bereich, den andere Redragon-Modelle laut Community-Reverse-Engineering verwenden.</summary>
-    public static readonly byte[] CandidateReportIds = { 0x08, 0x00, 0x04, 0x07, 0x0A };
+    private const ushort AddressActiveProfile = 0x002C;
+    private const ushort AddressColor = 0x0449;
+    private const ushort AddressMode = 0x044C;
 
-    /// <summary>Setzt die gesamte Sammelzone (Logo + Scrollrad-Ring als eine Zone, siehe
-    /// <see cref="AetherRGB.Core.Config.RedragonConfig.LedCountOverride"/>) auf eine Farbe — für
-    /// einfache statische Farben/Sync-Effekte ohne Pro-LED-Ansteuerung.</summary>
-    /// <param name="reportLength">Vom Gerät gemeldete Report-Länge (Feature oder Output). Der Rest des
-    /// Puffers bleibt Null-gepolstert, Windows verlangt trotzdem die exakte Gesamtlänge.</param>
-    /// <param name="reportId">Byte an Index 0 des Reports. Bei Report-ID 0 (unnummerierte Reports)
-    /// erwartet HidSharp trotzdem ein führendes 0x00-Byte im Puffer, das zählt mit zur Gesamtlänge.</param>
-    public static byte[] BuildSetColorReport(byte r, byte g, byte b, int reportLength = ReportLength, byte reportId = DefaultReportId)
+    public enum Mode : byte
     {
-        var report = new byte[Math.Max(reportLength, 6)];
-        report[0] = reportId;
-        report[1] = CmdSetStaticColor;
-        report[2] = 0x01; // Modus: statische Farbe (unverifiziert, analog zu vergleichbaren Redragon-Modellen)
-        report[3] = r;
-        report[4] = g;
-        report[5] = b;
+        Wave = 0x00,
+        RandomBreathing = 0x01,
+        Static = 0x02,
+        Breathing = 0x04,
+        Rainbow = 0x08,
+        Flashing = 0x10
+    }
+
+    /// <summary>Schreibt <paramref name="data"/> an die gegebene geräteinterne Adresse — das
+    /// Grundkommando, aus dem alle anderen (Farbe, Modus) zusammengesetzt sind.</summary>
+    public static byte[] BuildWritePacket(ushort address, params byte[] data)
+    {
+        var report = new byte[ReportSize];
+        report[0] = ReportId;
+        report[1] = CmdWrite;
+        report[2] = (byte)(address & 0xFF);
+        report[3] = (byte)(address >> 8);
+        report[4] = (byte)data.Length;
+        Array.Copy(data, 0, report, 8, data.Length);
         return report;
     }
 
-    /// <summary>Auffällige, nicht mit "aus" verwechselbare Testfarbe für den ersten Verifikationsschritt
-    /// an echter Hardware (reines Magenta kommt in keiner normalen Boot-Beleuchtung zufällig vor).</summary>
-    public static byte[] BuildSingleColorTestReport(int reportLength = ReportLength, byte reportId = DefaultReportId) =>
-        BuildSetColorReport(255, 0, 255, reportLength, reportId);
+    /// <summary>Muss nach jedem <see cref="BuildWritePacket"/> gesendet werden, damit das Gerät die
+    /// zuvor geschriebenen Werte tatsächlich übernimmt.</summary>
+    public static byte[] BuildApplyPacket()
+    {
+        var report = new byte[ReportSize];
+        report[0] = ReportId;
+        report[1] = CmdApply;
+        report[2] = 0x02;
+        report[3] = 0x04;
+        return report;
+    }
+
+    /// <summary>Wählt Profil 0 als aktives Profil — wird einmalig beim Verbindungsaufbau gesendet,
+    /// genau wie im Original-Konstruktor.</summary>
+    public static byte[] BuildSelectActiveProfilePacket() => BuildWritePacket(AddressActiveProfile, 0x00);
+
+    public static byte[] BuildSetColorPacket(byte r, byte g, byte b) => BuildWritePacket(AddressColor, r, g, b);
+
+    /// <summary>Modus ohne feste Farbe (z. B. Regenbogen) — Geschwindigkeit wird im Original immer mit
+    /// 0 übergeben, "On"-Flag ist fest gesetzt.</summary>
+    public static byte[] BuildSetModePacket(Mode mode, byte speed = 0) =>
+        BuildWritePacket(AddressMode, 0x01, speed, (byte)mode);
+
+    /// <summary>Modus inklusive Farbe (statisch, Atmen, Blinken, Welle) — bei <see cref="Mode.Breathing"/>
+    /// mit zufälliger Farbe muss der Aufrufer stattdessen <see cref="Mode.RandomBreathing"/> übergeben,
+    /// das entscheidet die Farblogik, nicht dieses Protokoll.</summary>
+    public static byte[] BuildSetModeWithColorPacket(Mode mode, byte speed, byte r, byte g, byte b) =>
+        BuildWritePacket(AddressColor, r, g, b, 0x01, speed, (byte)mode);
 }

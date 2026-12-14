@@ -170,12 +170,13 @@ public sealed class RedragonConfig
 {
     public bool Enabled { get; set; }
 
-    /// <summary>0 = Standard-Vendor-ID 0x258A (Redragon/Dragonrise) verwenden.</summary>
+    /// <summary>0 = Standard-Vendor-ID 0x04D9 (Redragon, laut OpenRGB-Treiber) verwenden.</summary>
     public int VendorIdOverride { get; set; }
 
-    /// <summary>0 = alle HID-Geräte unter der Vendor-ID durchprobieren statt einer festen Produkt-ID.
-    /// Hilfreich, falls mehrere Redragon-Geräte angeschlossen sind oder die Auto-Erkennung das falsche
-    /// Interface trifft — der Wert steht nach einem erfolgreichen Verbinden im Log.</summary>
+    /// <summary>0 = alle bekannten Redragon-Produkt-IDs durchprobieren statt einer festen. Hilfreich,
+    /// falls mehrere Redragon-Geräte angeschlossen sind, ein (noch) nicht gelistetes Modell angesprochen
+    /// werden soll, oder die Auto-Erkennung das falsche Interface trifft — der Wert steht nach einem
+    /// erfolgreichen Verbinden im Log.</summary>
     public int ProductIdOverride { get; set; }
 
     /// <summary>LED-Anzahl der gemeldeten Sammelzone (die M914 hat nach öffentlich sichtbaren Fotos ein

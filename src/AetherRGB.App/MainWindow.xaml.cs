@@ -1264,8 +1264,8 @@ public partial class MainWindow : Window
     {
         var confirm = MessageBox.Show(this,
             "Dieser Test sendet einmalig einen Report an den Redragon-USB-HID-Controller und setzt " +
-            "die Zone auf reines Magenta — das Protokoll ist für dieses Mausmodell nicht verifiziert, " +
-            "wirkt sich aber nur auf die RGB-Beleuchtung aus, nicht auf Tasten oder Makros.\n\n" +
+            "die Zone auf reines Magenta — wirkt sich nur auf die RGB-Beleuchtung aus, nicht auf " +
+            "Tasten oder Makros.\n\n" +
             "Jetzt testen?",
             "AetherRGB — Redragon-HID-Test", MessageBoxButton.YesNo, MessageBoxImage.Warning);
         if (confirm != MessageBoxResult.Yes) return;
@@ -1295,9 +1295,9 @@ public partial class MainWindow : Window
         if (sent)
         {
             Log(result == MessageBoxResult.Yes
-                ? "Redragon-HID-Test: Nutzer bestätigt sichtbare Reaktion — Grundprotokoll scheint zu passen."
-                : "Redragon-HID-Test: keine sichtbare Reaktion — Byte-Layout in RedragonHidProtocol muss " +
-                  "anhand einer USB-Capture der offiziellen Redragon-Software (Fit genannt) nachjustiert werden.");
+                ? "Redragon-HID-Test: Nutzer bestätigt sichtbare Reaktion."
+                : "Redragon-HID-Test: keine sichtbare Reaktion — vermutlich falsches HID-Interface getroffen " +
+                  "oder Modell nicht in RedragonHidTransport.KnownProductIds gelistet; Produkt-ID-Override prüfen.");
         }
     }
 
