@@ -13,10 +13,12 @@ namespace AetherRGB.Providers.AsRockSmbus;
 /// Sensoren). AetherRGB hat dafür KEINE eigene Testhardware. Deshalb:
 ///   - Dieser Provider wird NUR registriert, wenn der Nutzer ihn aktiv einschaltet
 ///     (<c>AsRockSmbusConfig.Enabled</c>, Standard: <c>false</c>) — siehe MainWindow-Wiring.
-///   - Der eigentliche Transport (<see cref="PawnIoSmBusTransport"/>) ist aktuell bewusst NICHT
-///     funktionsfähig (siehe dessen Klassenkommentar) — dieser Provider bleibt also auch bei
-///     aktivem Opt-in ohne Verbindung, bis jemand mit echter Hardware die PawnIO-Anbindung
-///     nachrüstet und verifiziert.
+///   - Der eigentliche Transport (<see cref="PawnIoSmBusTransport"/>) bindet den PawnIO-Kernel-
+///     Treiber inzwischen real an (PCI-Identitätsprüfung inklusive) — aber UNGETESTET, weil AetherRGB
+///     dafür keine eigene Hardware hat (siehe dessen Klassenkommentar). Braucht zusätzlich ein vom
+///     Nutzer manuell ausgewähltes PawnIO-Chipsatz-Modul (<c>AsRockSmbusConfig.ModulePath</c>) und
+///     eine ausdrückliche Risikobestätigung vor dem ersten echten Verbindungsversuch
+///     (<see cref="ConfirmRealAccess"/>).
 ///   - Jede sichtbare UI-Stelle dafür muss als "ungetestet / experimentell / Risiko für Hardware-
 ///     Schäden" gekennzeichnet sein (siehe MainWindow.xaml, Karte "ASRock Polychrome v2 SMBus").</summary>
 public sealed class AsRockSmbusDeviceProvider : IDeviceProvider, IProviderLog
@@ -31,16 +33,25 @@ public sealed class AsRockSmbusDeviceProvider : IDeviceProvider, IProviderLog
     private readonly List<(PolychromeV2Zone Zone, int LedCount)> _zones = new();
     private string? _firmwareVersion;
 
-    public AsRockSmbusDeviceProvider() : this(new PawnIoSmBusTransport())
+    public AsRockSmbusDeviceProvider(string modulePath = "") : this(new PawnIoSmBusTransport { ModulePath = modulePath })
     {
     }
 
     /// <summary>Für Tests mit einem simulierten Bus — Produktionscode nutzt immer den
-    /// parameterlosen Konstruktor (<see cref="PawnIoSmBusTransport"/>).</summary>
+    /// <see cref="PawnIoSmBusTransport"/>-Konstruktor oben.</summary>
     public AsRockSmbusDeviceProvider(ISmBusTransport bus)
     {
         _bus = bus;
     }
+
+    /// <summary>Muss vor dem ERSTEN tatsächlichen Verbindungsversuch mit echtem PawnIO-Treiberzugriff
+    /// (nicht nur beim Aktivieren der Checkbox) <c>true</c> liefern, sonst bricht
+    /// <see cref="ConnectAsync"/> ab, ohne den Treiber überhaupt zu öffnen. Wird genau einmal pro
+    /// Provider-Instanz abgefragt (nicht bei jedem erneuten "Geräte suchen") — <c>null</c> (z. B. in
+    /// Tests mit einem simulierten Bus) überspringt die Abfrage ersatzlos.</summary>
+    public Func<bool>? ConfirmRealAccess { get; set; }
+
+    private bool? _riskConfirmed;
 
     public Task ConnectAsync(CancellationToken ct = default)
     {
@@ -55,6 +66,17 @@ public sealed class AsRockSmbusDeviceProvider : IDeviceProvider, IProviderLog
 
         if (_bus is PawnIoSmBusTransport pawnIo)
         {
+            // Risikobestätigung gilt pro Provider-Instanz genau einmal — erst danach darf überhaupt
+            // ein echter PawnIO-Treiber-Handle geöffnet werden (siehe ConfirmRealAccess-Dokumentation).
+            if (_riskConfirmed is null && ConfirmRealAccess is not null)
+                _riskConfirmed = ConfirmRealAccess();
+
+            if (_riskConfirmed == false)
+            {
+                Diag("Verbindungsaufbau abgebrochen — Risikobestätigung für echten PawnIO-Treiberzugriff wurde nicht erteilt.");
+                return Task.CompletedTask;
+            }
+
             if (!pawnIo.TryOpen(Diag))
                 return Task.CompletedTask;
         }

@@ -320,7 +320,17 @@
                             <StackPanel>
                                 <CheckBox x:Name="AsRockSmbusEnabledCheck" Content="⚠ ASRock Polychrome v2 SMBus (EXPERIMENTELL, UNGETESTET, ohne OpenRGB)" FontWeight="SemiBold" Foreground="#F59E0B" />
                                 <TextBlock TextWrapping="Wrap" Foreground="#F59E0B" Margin="0,2,0,10"
-                                           Text="Achtung — direkter Chipsatz-Zugriff: Dieser Provider spricht den Mainboard-SMBus direkt an, denselben Bus, über den auch RAM-SPD-EEPROMs und Hardware-Sensoren laufen. Protokoll 1:1 aus dem quelloffenen OpenRGB-Treiber übernommen, aber AetherRGB hat KEINE eigene Testhardware dafür — ein fehlerhafter Zugriff kann im ungünstigsten Fall das Mainboard beschädigen. Standardmäßig AUS; nur einschalten, wenn das Risiko bewusst akzeptiert wird. Zusätzlich fehlt aktuell noch die native PawnIO-Treiberanbindung (siehe PawnIoSmBusTransport) — ohne sie bleibt dieser Provider auch bei aktivem Haken ohne Verbindung." />
+                                           Text="Achtung — direkter Chipsatz-Zugriff: Dieser Provider spricht den Mainboard-SMBus direkt an, denselben Bus, über den auch RAM-SPD-EEPROMs und Hardware-Sensoren laufen. Protokoll 1:1 aus dem quelloffenen OpenRGB-Treiber übernommen, aber AetherRGB hat KEINE eigene Testhardware dafür — ein fehlerhafter Zugriff kann im ungünstigsten Fall das Mainboard beschädigen. Standardmäßig AUS; nur einschalten, wenn das Risiko bewusst akzeptiert wird. Die PawnIO-Treiberanbindung (siehe PawnIoSmBusTransport) ist zwar implementiert, aber mangels eigener Testhardware UNGETESTET — vor dem ersten echten Verbindungsversuch erscheint zusätzlich ein Bestätigungsdialog." />
+                                <TextBlock Text="Benötigt zusätzlich den separat zu installierenden PawnIO-Treiber (https://pawnio.eu) sowie ein manuell ausgewähltes, chipsatz-spezifisches PawnIO-Modul (z. B. SmbusI801.bin für Intel- oder SmbusPIIX4.bin für AMD-Mainboard-SMBus-Controller) — AetherRGB lädt dieses Modul NICHT automatisch aus dem Internet nach."
+                                           Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,6" />
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="AsRockSmbusModulePathBox" Grid.Column="0" Margin="0,0,8,0" Tag="Pfad zum PawnIO-Chipsatz-Modul (.bin)" />
+                                    <Button Grid.Column="1" Content="Durchsuchen…" Click="OnAsRockSmbusModuleBrowseClick" />
+                                </Grid>
                                 <Button x:Name="AsRockSmbusTestButton" Content="ASRock-SMBus-Test (alle Zonen magenta) — mit Risikohinweis" HorizontalAlignment="Left" Click="OnAsRockSmbusTestClick" />
                             </StackPanel>
                         </Border>

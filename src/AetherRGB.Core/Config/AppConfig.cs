@@ -281,6 +281,13 @@ public sealed class MsiMotherboardConfig
 public sealed class AsRockSmbusConfig
 {
     public bool Enabled { get; set; } = false;
+
+    /// <summary>Pfad zur vom Nutzer manuell ausgewählten, chipsatz-spezifischen PawnIO-Modul-Datei
+    /// (z. B. <c>SmbusI801.bin</c> für Intel- oder <c>SmbusPIIX4.bin</c> für AMD-Mainboard-SMBus-
+    /// Controller, aus den offiziellen PawnIO-Modulen/OpenRGB-Assets). AetherRGB lädt diese Datei
+    /// bewusst NICHT automatisch aus dem Internet nach — der Nutzer muss sie selbst von pawnio.eu/
+    /// GitHub beziehen und hier per Datei-Picker auswählen (siehe MainWindow-Einstellungen).</summary>
+    public string ModulePath { get; set; } = "";
 }
 
 /// <summary>FanBus-Lüfter-/LED-Hub (serielle TTL-Schnittstelle, 38400 Baud), ohne OpenRGB. Protokoll

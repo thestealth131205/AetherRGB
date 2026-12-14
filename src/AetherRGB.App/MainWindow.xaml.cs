@@ -181,12 +181,19 @@ public partial class MainWindow : Window
             {
                 bool msiChanged = AskMsiBackendIfNeeded();
                 if (_isExiting) return; // Neustart als Administrator läuft bereits.
-                // SDK gewählt, aber ohne Adminrechte gestartet (z. B. über das Startmenü) — dann
-                // liefert LEDKeeper2 keine Geräte (MLAPI_GetDeviceInfo → Timeout). Bei jedem Start anbieten.
-                if (!msiChanged && _config.MsiMysticLight.Backend == MsiBackend.MysticLightSdk && !MsiBoardDetector.IsElevated())
+                // Mainboard-RGB-Zugriff (USB-HID wie ASRock Polychrome, SMBus) sowie ggf. MSI SDK/
+                // Lüftersteuerung brauchen Adminrechte — ohne sie liefert weder LEDKeeper2
+                // (MLAPI_GetDeviceInfo → Timeout) noch LibreHardwareMonitor (WinRing0-Treiber) noch der
+                // HID-Zugriff auf Mainboard-Header vollständige/korrekte Daten. Bei jedem Start anbieten,
+                // bis entweder elevated gestartet wird oder der Nutzer explizit ablehnt.
+                if (!msiChanged && !MsiBoardDetector.IsElevated())
                 {
-                    Log("Mystic Light SDK gewählt, aber AetherRGB läuft ohne Administratorrechte — das SDK liefert so keine Geräte.", LogLevel.Warning);
-                    if (OfferElevatedRestart()) return;
+                    var reasons = AdminRequiredReasons();
+                    if (reasons.Count > 0)
+                    {
+                        Log("AetherRGB läuft ohne Administratorrechte — benötigt für: " + string.Join(", ", reasons), LogLevel.Warning);
+                        if (OfferElevatedRestart(reasons)) return;
+                    }
                 }
                 if (msiChanged) await RebuildProvidersAndReconnectAsync();
                 else await ConnectAndRefreshAsync();
@@ -423,11 +430,17 @@ public partial class MainWindow : Window
         }
 
         // EXPERIMENTELL/UNGETESTET — siehe AsRockSmbusDeviceProvider-Klassenkommentar. Opt-in über
-        // AsRockSmbusConfig.Enabled (Standard: false), zusätzlich bleibt der PawnIO-Transport
-        // selbst noch ohne echte Hardware-Anbindung (siehe PawnIoSmBusTransport).
+        // AsRockSmbusConfig.Enabled (Standard: false). Der PawnIO-Transport selbst bleibt ohne echte
+        // Testhardware ungetestet (siehe PawnIoSmBusTransport) und braucht zusätzlich ein vom Nutzer
+        // manuell ausgewähltes Chipsatz-Modul (AsRockSmbusConfig.ModulePath) sowie — vor dem ersten
+        // ECHTEN Verbindungsversuch, nicht nur beim Aktivieren der Checkbox — eine Risikobestätigung
+        // (ConfirmAsRockSmbusRisk).
         if (_config.AsRockSmbus.Enabled)
         {
-            _asRockSmbusProvider = new AsRockSmbusDeviceProvider();
+            _asRockSmbusProvider = new AsRockSmbusDeviceProvider(_config.AsRockSmbus.ModulePath)
+            {
+                ConfirmRealAccess = ConfirmAsRockSmbusRisk
+            };
             _registry.Register(_asRockSmbusProvider);
         }
 
@@ -593,6 +606,7 @@ public partial class MainWindow : Window
         AsusAuraUsbLedCountBox.Text = _config.AsusAuraUsb.AddressableLedCountOverride > 0 ? _config.AsusAuraUsb.AddressableLedCountOverride.ToString() : "";
         MsiMotherboardEnabledCheck.IsChecked = _config.MsiMotherboard.Enabled;
         AsRockSmbusEnabledCheck.IsChecked = _config.AsRockSmbus.Enabled;
+        AsRockSmbusModulePathBox.Text = _config.AsRockSmbus.ModulePath;
         FanBusEnabledCheck.IsChecked = _config.FanBus.Enabled;
         FanBusComPortBox.Text = _config.FanBus.ComPort;
 
@@ -676,6 +690,7 @@ public partial class MainWindow : Window
         _config.AsusAuraUsb.AddressableLedCountOverride = int.TryParse(AsusAuraUsbLedCountBox.Text.Trim(), out var auraLeds) && auraLeds > 0 ? auraLeds : 30;
         _config.MsiMotherboard.Enabled = MsiMotherboardEnabledCheck.IsChecked == true;
         _config.AsRockSmbus.Enabled = AsRockSmbusEnabledCheck.IsChecked == true;
+        _config.AsRockSmbus.ModulePath = AsRockSmbusModulePathBox.Text.Trim();
         _config.FanBus.Enabled = FanBusEnabledCheck.IsChecked == true;
         _config.FanBus.ComPort = FanBusComPortBox.Text.Trim();
 
@@ -1060,15 +1075,39 @@ public partial class MainWindow : Window
         return true;
     }
 
-    /// <summary>Das Mystic Light SDK funktioniert nur mit Administratorrechten. Bietet einen Neustart
-    /// mit UAC-Abfrage an; true, wenn die App dafür gerade beendet wird.</summary>
-    private bool OfferElevatedRestart()
+    /// <summary>Welche Funktionen ohne Administratorrechte nicht funktionieren. Mainboard-RGB-Zugriff
+    /// (USB-HID wie ASRock Polychrome, perspektivisch SMBus) ist dabei immer enthalten — anders als
+    /// MSI SDK/Lüftersteuerung/SMBus-Opt-in lässt sich das nicht per Einstellung abschalten, weil
+    /// AetherRGB Mainboard-Header grundsätzlich nur mit Adminrechten vollständig/zuverlässig auslesen
+    /// und ansteuern kann. Deshalb ist diese Liste nie leer, solange die App nicht elevated läuft.</summary>
+    private List<string> AdminRequiredReasons()
+    {
+        var reasons = new List<string>
+        {
+            "das Auslesen und Steuern der Mainboard-RGB-Header (USB-HID wie ASRock Polychrome und SMBus benötigen durchgehend Adminrechte, sonst werden Header/Zonen nicht vollständig gefunden oder falsch angesteuert)"
+        };
+        if (_config.MsiMysticLight.Backend == MsiBackend.MysticLightSdk)
+            reasons.Add("das Mystic Light SDK (sonst liefert es keine Geräte)");
+        if (_config.Cooling.Enabled)
+            reasons.Add("die automatische Lüftersteuerung (LibreHardwareMonitor findet sonst keine Lüfter)");
+        if (_config.AsRockSmbus.Enabled)
+            reasons.Add("der ASRock-SMBus-Zugriff auf das Mainboard (PawnIO braucht Adminrechte, sonst werden keine Header gefunden)");
+        return reasons;
+    }
+
+    /// <summary>Bietet einen Neustart mit UAC-Abfrage an, wenn mindestens eine konfigurierte Funktion
+    /// Administratorrechte braucht; true, wenn die App dafür gerade beendet wird.</summary>
+    private bool OfferElevatedRestart(List<string>? reasons = null)
     {
         if (MsiBoardDetector.IsElevated()) return false;
+        reasons ??= AdminRequiredReasons();
+        if (reasons.Count == 0) return false;
+
         var answer = MessageBox.Show(this,
-            "Das Mystic Light SDK funktioniert nur, wenn AetherRGB mit Administratorrechten läuft.\n\n" +
+            "AetherRGB läuft ohne Administratorrechte. Dafür funktioniert gerade nicht:\n\n" +
+            "• " + string.Join("\n• ", reasons) + "\n\n" +
             "Jetzt als Administrator neu starten?",
-            "AetherRGB — Mystic Light SDK", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            "AetherRGB — Administratorrechte", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (answer != MessageBoxResult.Yes || Environment.ProcessPath is not { } exe) return false;
 
         try
@@ -1078,7 +1117,7 @@ public partial class MainWindow : Window
         catch (System.ComponentModel.Win32Exception)
         {
             // UAC-Abfrage abgelehnt — einfach ohne Adminrechte weiterlaufen.
-            Log("Neustart als Administrator abgebrochen — das Mystic Light SDK wird ohne Adminrechte nicht starten.", LogLevel.Warning);
+            Log("Neustart als Administrator abgebrochen — läuft ohne Adminrechte weiter.", LogLevel.Warning);
             return false;
         }
         ExitFromTray();
@@ -1097,7 +1136,8 @@ public partial class MainWindow : Window
     private void ApplyAutostart()
     {
         bool enabled = _config.StartWithWindows;
-        bool needsAdmin = _config.MsiMysticLight.Backend == MsiBackend.MysticLightSdk;
+        // Mainboard-RGB-Zugriff (USB-HID/SMBus) braucht immer Adminrechte, siehe AdminRequiredReasons().
+        bool needsAdmin = true;
         bool elevated = MsiBoardDetector.IsElevated();
         bool elevatedConsent = enabled && needsAdmin && elevated
             ? AskElevatedAutostartConsentIfNeeded()
@@ -1570,24 +1610,48 @@ public partial class MainWindow : Window
 
     // ===== ASRock Polychrome v2 SMBus (EXPERIMENTELL/UNGETESTET — Chipsatz-Zugriff, Risiko für Hardware-Schäden) =====
 
-    private async void OnAsRockSmbusTestClick(object sender, RoutedEventArgs e)
+    /// <summary>Risikobestätigung vor dem ERSTEN tatsächlichen PawnIO-Verbindungsversuch — wird als
+    /// <see cref="AsRockSmbusDeviceProvider.ConfirmRealAccess"/> verdrahtet und greift damit nicht nur
+    /// beim Aktivieren der Checkbox, sondern unmittelbar bevor ein echter Treiber-Handle geöffnet wird
+    /// (egal ob über den Test-Button oder die normale Geräte-Suche beim Start/Refresh).</summary>
+    private bool ConfirmAsRockSmbusRisk()
     {
         var confirm = MessageBox.Show(this,
             "ASRock-Polychrome-v2-SMBus-Zugriff ist EXPERIMENTELL und UNGETESTET — AetherRGB hat dafür " +
             "keine eigene Testhardware. SMBus wird auch von RAM-SPD-EEPROMs und Hardware-Sensoren genutzt; " +
             "ein fehlerhafter Zugriff kann im ungünstigsten Fall das Mainboard beschädigen. Wirklich fortfahren?",
-            "AetherRGB — ASRock-SMBus-Test: Risikohinweis", MessageBoxButton.YesNo, MessageBoxImage.Warning);
-        if (confirm != MessageBoxResult.Yes) return;
+            "AetherRGB — ASRock-SMBus: Risikohinweis vor echtem Treiberzugriff", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        return confirm == MessageBoxResult.Yes;
+    }
 
-        var provider = _asRockSmbusProvider ?? new AsRockSmbusDeviceProvider();
+    /// <summary>Manuelle Dateiauswahl für das chipsatz-spezifische PawnIO-Modul (z. B.
+    /// SmbusI801.bin/SmbusPIIX4.bin) — AetherRGB lädt diese Datei bewusst NICHT selbst aus dem
+    /// Internet nach; der Nutzer muss sie selbst von pawnio.eu/GitHub beziehen.</summary>
+    private void OnAsRockSmbusModuleBrowseClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "PawnIO-Chipsatz-Modul auswählen (z. B. SmbusI801.bin oder SmbusPIIX4.bin)",
+            Filter = "PawnIO-Module|*.bin|Alle Dateien|*.*"
+        };
+        if (dialog.ShowDialog(this) == true)
+            AsRockSmbusModulePathBox.Text = dialog.FileName;
+    }
+
+    private async void OnAsRockSmbusTestClick(object sender, RoutedEventArgs e)
+    {
+        var provider = _asRockSmbusProvider ?? new AsRockSmbusDeviceProvider(AsRockSmbusModulePathBox.Text.Trim())
+        {
+            ConfirmRealAccess = ConfirmAsRockSmbusRisk
+        };
         if (provider != _asRockSmbusProvider) provider.Log += (level, msg) => Log("[asrocksmbus] " + msg, level);
 
         await provider.ConnectAsync();
         if (!provider.IsConnected)
         {
             MessageBox.Show(this,
-                "Kein ASRock-Polychrome-v2-SMBus-Controller erreichbar. Der PawnIO-Treiber ist in AetherRGB " +
-                "(noch) nicht angebunden — Details siehe Log unten.",
+                "Kein ASRock-Polychrome-v2-SMBus-Controller erreichbar (oder Risikobestätigung abgelehnt) — " +
+                "Details siehe Log unten.",
                 "AetherRGB — ASRock-SMBus-Test", MessageBoxButton.OK, MessageBoxImage.Error);
             return;
         }
