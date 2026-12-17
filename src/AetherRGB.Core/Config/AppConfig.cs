@@ -80,6 +80,10 @@ public sealed class SensorPanelConfig
     /// Hauptmonitor ist, bevorzugt mit genau der Panel-Auflösung.</summary>
     public string Monitor { get; set; } = "";
 
+    /// <summary>Stabile Kennung (Monitor-Interface-Pfad) zu <see cref="Monitor"/> — damit der gewählte Monitor auch
+    /// wiedergefunden wird, wenn Windows ihm nach einer Neuinitialisierung eine andere DISPLAY-Nummer gibt.</summary>
+    public string MonitorId { get; set; } = "";
+
     public string PanelId { get; set; } = "uebersicht";
 
     /// <summary>Werte aus dem gemeinsamen Speicher von AIDA64 lesen (dort muss „Gemeinsamen Speicher aktivieren“ an sein).</summary>

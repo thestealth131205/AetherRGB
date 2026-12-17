@@ -22,7 +22,7 @@ public sealed class AvailableZone
     public required string DeviceId { get; init; }
     public required int ZoneIndex { get; init; }
     public required int LedCount { get; init; }
-    public required string DisplayName { get; init; }
+    public required string DisplayName { get; set; }
     public required string Vendor { get; init; }
     public string Details { get; set; } = "";
     public string Key => LedShapeStore.KeyFor(DeviceId, ZoneIndex);
@@ -35,9 +35,14 @@ public partial class EffectsView : UserControl
 {
     private const int PreviewW = 192, PreviewH = 96;
 
+    /// <summary>Wie lange ein per Klick in der Geräteliste ausgewähltes Gerät pink aufleuchtet,
+    /// bevor es zu seinem eigentlichen Effekt zurückkehrt.</summary>
+    private static readonly TimeSpan IdentifyDuration = TimeSpan.FromSeconds(3);
+
     private CanvasEffectEngine? _engine;
     private SceneCollection _scenes = new();
     private LedShapeStore _shapes = new();
+    private DeviceNameStore _names = new();
     private CustomEffectStore? _customEffects;
     private LightingProfileStore? _profiles;
     private EffectEditorWindow? _editor;
@@ -88,16 +93,20 @@ public partial class EffectsView : UserControl
             if (IsVisible) _previewTimer.Start(); else _previewTimer.Stop();
             // Noch nicht gespeichertes Tempo beim Verlassen der Seite sofort schreiben.
             if (!IsVisible && _saveDebounce.IsEnabled) { _saveDebounce.Stop(); SaveScenes(); }
+            // Seite verlassen -> laufende "Gerät identifizieren"-Markierung sofort beenden, statt das
+            // Gerät pink stehen zu lassen, bis die 3 s von selbst ablaufen.
+            if (!IsVisible) _engine?.Identify(null, 0, 0, TimeSpan.Zero);
         };
     }
 
     public void Initialize(CanvasEffectEngine engine, SceneCollection scenes, LedShapeStore shapes, CustomEffectStore customEffects,
-        LightingProfileStore profiles)
+        LightingProfileStore profiles, DeviceNameStore names)
     {
         _engine = engine;
         _scenes = scenes;
         _profiles = profiles;
         _shapes = shapes;
+        _names = names;
         _customEffects = customEffects;
         _scenes.AlignSynced(engine.Elapsed);
         BuildTabs();
@@ -117,7 +126,7 @@ public partial class EffectsView : UserControl
                 DeviceId = d.Id,
                 ZoneIndex = z.Index,
                 LedCount = z.LedCount,
-                DisplayName = d.Zones.Count > 1 ? $"{d.Name} — {z.Name}" : d.Name,
+                DisplayName = _names.Get(d.Id, z.Index) ?? (d.Zones.Count > 1 ? $"{d.Name} — {z.Name}" : d.Name),
                 Vendor = d.Vendor.ToString()
             }))
             .ToList();
@@ -1015,6 +1024,19 @@ public partial class EffectsView : UserControl
         if (DeviceListBox.SelectedItem is AvailableZone zone) EditShape(zone.DeviceId, zone.ZoneIndex, zone.LedCount, zone.DisplayName);
     }
 
+    /// <summary>Anklicken eines Geräts in der Liste markiert es (pink, nur visuell über
+    /// <c>BrushDeviceSelected</c>) UND lässt die echten LEDs für <see cref="IdentifyDuration"/> pink
+    /// aufleuchten, damit der Listeneintrag der echten Hardware zugeordnet werden kann. Ein vorheriges
+    /// Ziel wird dabei automatisch abgelöst (läuft sofort mit seinem Effekt weiter); wird die Auswahl
+    /// ganz aufgehoben, endet die Markierung sofort statt erst nach Ablauf der Zeit.</summary>
+    private void OnDeviceListSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (DeviceListBox.SelectedItem is AvailableZone zone)
+            _engine?.Identify(zone.DeviceId, zone.ZoneIndex, zone.LedCount, IdentifyDuration);
+        else
+            _engine?.Identify(null, 0, 0, TimeSpan.Zero);
+    }
+
     private void EditShape(string deviceId, int zoneIndex, int reportedCount, string name)
     {
         var current = _shapes.Get(deviceId, zoneIndex, reportedCount);
@@ -1024,6 +1046,19 @@ public partial class EffectsView : UserControl
         _shapes.Set(deviceId, zoneIndex, shape);
         try { _shapes.Save(); }
         catch (Exception ex) { LogMessage?.Invoke("LED-Anordnung konnte nicht gespeichert werden: " + ExceptionText.Describe(ex), LogLevel.Error); }
+
+        if (!string.IsNullOrWhiteSpace(editor.NewName) && editor.NewName != name)
+        {
+            name = editor.NewName;
+            _names.Set(deviceId, zoneIndex, name);
+            try { _names.Save(); }
+            catch (Exception ex) { LogMessage?.Invoke("Gerätename konnte nicht gespeichert werden: " + ExceptionText.Describe(ex), LogLevel.Error); }
+
+            if (_available.FirstOrDefault(z => z.DeviceId == deviceId && z.ZoneIndex == zoneIndex) is { } az) az.DisplayName = name;
+            foreach (var item in _scenes.Scenes.SelectMany(s => s.Items).Where(i => i.DeviceId == deviceId && i.ZoneIndex == zoneIndex))
+                item.DisplayName = name;
+            SaveScenes();
+        }
 
         // Andere Grundform -> Rechteck in allen Fenstern auf eine passende Startgröße setzen, sonst wird
         // z. B. ein Kreis in einen flachen Streifen gequetscht.

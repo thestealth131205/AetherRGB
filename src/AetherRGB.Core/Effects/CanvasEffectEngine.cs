@@ -29,6 +29,31 @@ public sealed class CanvasEffectEngine : IDisposable
     /// Element, aus dem ihre Render-Funktion rechnet. Nur im Takt-Thread benutzt.</summary>
     private readonly Dictionary<(IFrameSourceProvider Provider, string DeviceId, int Zone), (EffectScene Scene, DeviceLayoutItem Item)> _sources = new();
 
+    /// <summary>"Gerät identifizieren": während eines kurzen Zeitfensters wird für eine Zone statt der
+    /// Effektfarbe durchgehend die Markierungsfarbe gesendet, egal welcher Effekt gerade läuft. Danach
+    /// (oder sobald eine andere Zone identifiziert wird) läuft der normale Effekt unverändert weiter —
+    /// es wird nichts am Effekt-Zustand selbst verändert, nur die pro Bild gesendete Farbe überschrieben.
+    /// Von der UI (Klick in der Geräteliste) und vom Takt-Thread gelesen/geschrieben, daher volatile/lock.</summary>
+    private readonly object _identifyLock = new();
+    private (string DeviceId, int ZoneIndex, int LedCount)? _identifyTarget;
+    private TimeSpan _identifyUntil;
+    private bool _identifySentOnce;
+    private static readonly RgbColor IdentifyColor = RgbColor.FromHex("FF4FD1"); // siehe App.xaml BrushDeviceSelected
+
+    /// <summary>Markiert <paramref name="deviceId"/>/<paramref name="zoneIndex"/> für <paramref name="duration"/>
+    /// als "identifizieren" (durchgehend Markierungsfarbe statt Effekt). Ein vorheriges Ziel wird dabei
+    /// automatisch ersetzt (läuft dann sofort mit seinem eigentlichen Effekt weiter).
+    /// <paramref name="deviceId"/> == null beendet die Markierung sofort.</summary>
+    public void Identify(string? deviceId, int zoneIndex, int ledCount, TimeSpan duration)
+    {
+        lock (_identifyLock)
+        {
+            _identifyTarget = deviceId is null ? null : (deviceId, zoneIndex, ledCount);
+            _identifyUntil = _clock.Elapsed + duration;
+            _identifySentOnce = false;
+        }
+    }
+
     public CanvasEffectEngine(DeviceRegistry registry, int fps = 30)
     {
         _registry = registry;
@@ -139,7 +164,18 @@ public sealed class CanvasEffectEngine : IDisposable
 
     private void Tick(TimeSpan elapsed)
     {
+        (string DeviceId, int ZoneIndex, int LedCount)? identify = null;
+        lock (_identifyLock)
+        {
+            if (_identifyTarget is { } target)
+            {
+                if (elapsed <= _identifyUntil) identify = target;
+                else _identifyTarget = null; // Zeitfenster abgelaufen -> Effekt läuft ab jetzt wieder normal.
+            }
+        }
+
         var activeSources = new HashSet<(IFrameSourceProvider, string, int)>();
+        bool identifyMatchedItem = false;
         try
         {
             foreach (var scene in _scenes.Scenes.ToArray())
@@ -149,6 +185,9 @@ public sealed class CanvasEffectEngine : IDisposable
                 {
                     var provider = _registry.FindProviderFor(item.DeviceId);
                     if (provider is null || !provider.IsConnected) continue;
+
+                    bool isIdentifyTarget = identify is { } id && id.DeviceId == item.DeviceId && id.ZoneIndex == item.ZoneIndex;
+                    if (isIdentifyTarget) identifyMatchedItem = true;
 
                     if (provider is IFrameSourceProvider pull)
                     {
@@ -160,10 +199,14 @@ public sealed class CanvasEffectEngine : IDisposable
                             _sources[key] = (scene, item);
                             pull.SetZoneFrameSource(item.DeviceId, item.ZoneIndex, CreateSource(scene, item));
                         }
+                        // Identifizieren überschreibt auch Pull-Provider: die Render-Funktion selbst prüft das
+                        // bei jedem Abruf (siehe CreateSource), ein Neusetzen hier ist nicht nötig.
                         continue;
                     }
 
-                    var colors = RenderItem(scene, item, _shapes.Get(item.DeviceId, item.ZoneIndex, item.LedCount), elapsed);
+                    var colors = isIdentifyTarget
+                        ? SolidColors(IdentifyColor, item.LedCount)
+                        : RenderItem(scene, item, _shapes.Get(item.DeviceId, item.ZoneIndex, item.LedCount), elapsed);
 
                     // Bewusst "fire and forget" mit Fehlerschlucken pro Tick — ein einzelner fehlgeschlagener
                     // Frame (z. B. kurzer WLED-Netzwerkhänger) darf die laufende Animation auf allen anderen
@@ -189,12 +232,49 @@ public sealed class CanvasEffectEngine : IDisposable
             try { key.Provider.SetZoneFrameSource(key.DeviceId, key.Zone, null); }
             catch { /* Provider evtl. schon entsorgt (Einstellungen neu gespeichert) */ }
         }
+
+        // Zone ist (noch) in keinem laufenden Fenster platziert, bekommt also sonst gar keine Bilder vom
+        // Takt-Thread -> einmalig direkt die Markierungsfarbe schicken, statt sie mit 30 Bildern/s unnötig
+        // zu fluten. Läuft die Markierung ab, bleibt die Zone einfach auf der letzten Farbe stehen, da vorher
+        // ohnehin nichts lief, das "wiederhergestellt" werden müsste.
+        if (identify is { } unplacedTarget && !identifyMatchedItem)
+        {
+            bool sendNow;
+            lock (_identifyLock) { sendNow = !_identifySentOnce; _identifySentOnce = true; }
+            if (sendNow)
+            {
+                var provider = _registry.FindProviderFor(unplacedTarget.DeviceId);
+                if (provider is not null && provider.IsConnected)
+                {
+                    var colors = SolidColors(IdentifyColor, unplacedTarget.LedCount);
+                    var deviceId = unplacedTarget.DeviceId;
+                    _ = provider.SetZoneColorsAsync(deviceId, unplacedTarget.ZoneIndex, colors).ContinueWith(t =>
+                    {
+                        if (t.Exception is not null) ReportSendError(deviceId, t.Exception);
+                    }, TaskScheduler.Default);
+                }
+            }
+        }
+    }
+
+    private static RgbColor[] SolidColors(RgbColor color, int count)
+    {
+        var colors = new RgbColor[Math.Max(0, count)];
+        Array.Fill(colors, color);
+        return colors;
     }
 
     /// <summary>Render-Funktion für eine Zone: rechnet mit dem aktuellen Stand von Fenster, Element und
     /// LED-Form zum Zeitpunkt "Engine-Uhr + lead" — läuft im Sende-Thread des Providers.</summary>
     private ZoneFrameSource CreateSource(EffectScene scene, DeviceLayoutItem item) => lead =>
-        RenderItem(scene, item, _shapes.Get(item.DeviceId, item.ZoneIndex, item.LedCount), Elapsed + lead, padToLedCount: false);
+    {
+        (string DeviceId, int ZoneIndex, int LedCount)? identify;
+        TimeSpan now = Elapsed + lead;
+        lock (_identifyLock) identify = _identifyTarget is { } t && now <= _identifyUntil ? t : null;
+        if (identify is { } id && id.DeviceId == item.DeviceId && id.ZoneIndex == item.ZoneIndex)
+            return SolidColors(IdentifyColor, item.LedCount);
+        return RenderItem(scene, item, _shapes.Get(item.DeviceId, item.ZoneIndex, item.LedCount), now, padToLedCount: false);
+    };
 
     private void ClearSources()
     {

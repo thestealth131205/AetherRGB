@@ -56,6 +56,7 @@ public partial class MainWindow : Window
     private readonly CanvasEffectEngine _engine;
     private readonly SceneCollection _scenes = SceneCollection.LoadOrCreateDefault();
     private readonly LedShapeStore _shapes = LedShapeStore.LoadOrCreateDefault();
+    private readonly DeviceNameStore _deviceNames = DeviceNameStore.LoadOrCreateDefault();
     private readonly CustomEffectStore _customEffects = new();
     private LocalApiHost? _api;
     private ChromaRestServer? _chromaRest;
@@ -144,7 +145,7 @@ public partial class MainWindow : Window
         KeyboardsPanel.EnabledChanged += OnKeyboardsEnabledChanged;
         EffectsPanel.AddWledDevicesAsync = AddWledDevicesAsync;
         EffectsPanel.OpenScreenSync = OpenScreenEditor;
-        EffectsPanel.Initialize(_engine, _scenes, _shapes, _customEffects, _profiles);
+        EffectsPanel.Initialize(_engine, _scenes, _shapes, _customEffects, _profiles, _deviceNames);
 
         LoadSettingsIntoUi();
         InitializeTrayIcon();
@@ -739,6 +740,8 @@ public partial class MainWindow : Window
                 PanelDisplayCheck.IsChecked = _config.SensorPanel.DisplayEnabled;
                 PanelStatusText.Text = _sensorPanels.DisplayStatus();
                 ReloadPanelPanelCombo();
+                // Neu angemeldete Monitore (z. B. USB-Display nach dem Start) gleich in der Auswahl zeigen.
+                if (!PanelMonitorCombo.IsDropDownOpen) OnPanelMonitorRefreshClick(PanelMonitorCombo, new RoutedEventArgs());
             });
         }
         catch (Exception ex) { Log("Sensor-Panel konnte nicht gestartet werden: " + ExceptionText.Describe(ex), LogLevel.Error); }
@@ -750,26 +753,7 @@ public partial class MainWindow : Window
     {
         var c = _config.SensorPanel;
         PanelDisplayCheck.IsChecked = c.DisplayEnabled;
-        PanelMonitorCombo.Items.Clear();
-        PanelMonitorCombo.Items.Add(PanelAutoMonitor);
-        object selected = PanelAutoMonitor;
-        try
-        {
-            foreach (var (device, label) in SensorPanelService.Monitors())
-            {
-                var item = new ComboBoxItem { Content = label, Tag = device };
-                PanelMonitorCombo.Items.Add(item);
-                if (string.Equals(device, c.Monitor, StringComparison.OrdinalIgnoreCase)) selected = item;
-            }
-        }
-        catch (Exception ex) { Log("Monitore konnten nicht ermittelt werden: " + ExceptionText.Describe(ex), LogLevel.Warning); }
-        if (selected is string && !string.IsNullOrEmpty(c.Monitor))
-        {
-            var missing = new ComboBoxItem { Content = c.Monitor + " (nicht angeschlossen)", Tag = c.Monitor };
-            PanelMonitorCombo.Items.Add(missing);
-            selected = missing;
-        }
-        PanelMonitorCombo.SelectedItem = selected;
+        FillPanelMonitorCombo(c.Monitor, c.MonitorId);
         ReloadPanelPanelCombo();
         PanelIntervalBox.Text = c.IntervalMs.ToString(CultureInfo.CurrentCulture);
         PanelFpsBox.Text = c.Fps.ToString(CultureInfo.CurrentCulture);
@@ -777,6 +761,53 @@ public partial class MainWindow : Window
         PanelNvidiaCheck.IsChecked = c.UseNvidia;
         PanelTopmostCheck.IsChecked = c.Topmost;
         if (_sensorPanels is not null) PanelStatusText.Text = _sensorPanels.DisplayStatus();
+    }
+
+    /// <summary>Gewählter Monitor im Dropdown (Gerätename + stabile Kennung), Auto = beides leer.</summary>
+    private sealed record PanelMonitorChoice(string DeviceName, string Id);
+
+    /// <summary>Monitor-Dropdown neu füllen; die Auswahl (Gerätename/stabile Kennung) bleibt erhalten, auch wenn der
+    /// Monitor gerade fehlt oder eine andere DISPLAY-Nummer bekommen hat.</summary>
+    private void FillPanelMonitorCombo(string device, string id)
+    {
+        PanelMonitorCombo.Items.Clear();
+        PanelMonitorCombo.Items.Add(PanelAutoMonitor);
+        object selected = PanelAutoMonitor;
+        try
+        {
+            var monitors = SensorPanelService.Monitors();
+            foreach (var m in monitors)
+            {
+                var item = new ComboBoxItem { Content = m.Label, Tag = new PanelMonitorChoice(m.DeviceName, m.Id ?? "") };
+                PanelMonitorCombo.Items.Add(item);
+            }
+            // Erst über die stabile Kennung zuordnen, dann über den Gerätenamen (ältere Einstellungen ohne Kennung).
+            selected = PanelMonitorCombo.Items.OfType<ComboBoxItem>().FirstOrDefault(i =>
+                           !string.IsNullOrEmpty(id) && string.Equals(((PanelMonitorChoice)i.Tag).Id, id, StringComparison.OrdinalIgnoreCase))
+                       ?? PanelMonitorCombo.Items.OfType<ComboBoxItem>().FirstOrDefault(i =>
+                           string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(device)
+                           && string.Equals(((PanelMonitorChoice)i.Tag).DeviceName, device, StringComparison.OrdinalIgnoreCase))
+                       ?? (object)PanelAutoMonitor;
+        }
+        catch (Exception ex) { Log("Monitore konnten nicht ermittelt werden: " + ExceptionText.Describe(ex), LogLevel.Warning); }
+        if (selected is string && (!string.IsNullOrEmpty(device) || !string.IsNullOrEmpty(id)))
+        {
+            var missing = new ComboBoxItem
+            {
+                Content = (string.IsNullOrEmpty(device) ? "Gewählter Monitor" : device) + " (gerade nicht angeschlossen)",
+                Tag = new PanelMonitorChoice(device, id),
+            };
+            PanelMonitorCombo.Items.Add(missing);
+            selected = missing;
+        }
+        PanelMonitorCombo.SelectedItem = selected;
+    }
+
+    private void OnPanelMonitorRefreshClick(object sender, RoutedEventArgs e)
+    {
+        var current = (PanelMonitorCombo.SelectedItem as ComboBoxItem)?.Tag as PanelMonitorChoice;
+        FillPanelMonitorCombo(current?.DeviceName ?? "", current?.Id ?? "");
+        if (sender is Button) Log($"Sensor-Panel: Monitore neu gesucht — {PanelMonitorCombo.Items.Count - 1} Eintrag/Einträge in der Auswahl.", LogLevel.Debug);
     }
 
     private void ReloadPanelPanelCombo()
@@ -791,7 +822,9 @@ public partial class MainWindow : Window
     {
         var c = _config.SensorPanel;
         c.DisplayEnabled = PanelDisplayCheck.IsChecked == true;
-        c.Monitor = (PanelMonitorCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
+        var monitor = (PanelMonitorCombo.SelectedItem as ComboBoxItem)?.Tag as PanelMonitorChoice;
+        c.Monitor = monitor?.DeviceName ?? "";
+        c.MonitorId = monitor?.Id ?? "";
         c.PanelId = (PanelPanelCombo.SelectedItem as SensorPanelDocument)?.Id ?? c.PanelId;
         c.IntervalMs = int.TryParse(PanelIntervalBox.Text, out var ms) ? Math.Clamp(ms, SensorHub.MinIntervalMs, SensorHub.MaxIntervalMs) : c.IntervalMs;
         c.Fps = int.TryParse(PanelFpsBox.Text, out var fps) ? Math.Clamp(fps, 1, 60) : c.Fps;

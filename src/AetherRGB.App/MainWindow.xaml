@@ -464,7 +464,11 @@
                                         <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
                                     <TextBlock Grid.Row="0" Text="Monitor" VerticalAlignment="Center" />
-                                    <ComboBox x:Name="PanelMonitorCombo" Grid.Row="0" Grid.Column="1" MaxWidth="420" HorizontalAlignment="Left" MinWidth="320" Margin="0,0,0,6" />
+                                    <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,6">
+                                        <ComboBox x:Name="PanelMonitorCombo" MaxWidth="520" MinWidth="320" />
+                                        <Button Content="⟳" Width="32" Margin="6,0,0,0" Padding="0" Click="OnPanelMonitorRefreshClick"
+                                                ToolTip="Monitore neu suchen — z. B. wenn das USB-Display erst nach AetherRGB gestartet ist" />
+                                    </StackPanel>
                                     <TextBlock Grid.Row="1" Text="Panel" VerticalAlignment="Center" />
                                     <ComboBox x:Name="PanelPanelCombo" Grid.Row="1" Grid.Column="1" DisplayMemberPath="Name" MaxWidth="420" HorizontalAlignment="Left" MinWidth="320" Margin="0,0,0,6" />
                                     <TextBlock Grid.Row="2" Text="Sensoren abfragen alle (ms)" VerticalAlignment="Center" />

@@ -25,9 +25,18 @@ public sealed class NollieDeviceProvider : IDeviceProvider, IProviderLog
 
     private readonly NollieHidTransport _transport = new();
 
+    // Sende-Thread: neuester Frame je Kanal (Index = Zone), zuletzt gesendeter Stand zum Überspringen.
+    private readonly object _gate = new();
+    private readonly AutoResetEvent _wake = new(false);
+    private RgbColor[]?[] _pending = Array.Empty<RgbColor[]?>();
+    private RgbColor[]?[] _lastSent = Array.Empty<RgbColor[]?>();
+    private Thread? _sender;
+    private volatile bool _stopping;
+
     public Task ConnectAsync(CancellationToken ct = default)
     {
         IsConnected = _transport.TryOpen(msg => Log?.Invoke(LogLevel.Info, msg));
+        _lastSent = Array.Empty<RgbColor[]?>(); // Nach (Neu-)Verbinden alles einmal vollständig senden.
         if (!IsConnected)
             Log?.Invoke(LogLevel.Debug, "Nollie: kein bekannter ARGB-Hub am USB gefunden (normal, falls keiner angeschlossen ist).");
         return Task.CompletedTask;
@@ -63,9 +72,76 @@ public sealed class NollieDeviceProvider : IDeviceProvider, IProviderLog
 
     public Task SetZoneColorsAsync(string deviceId, int zoneIndex, IReadOnlyList<RgbColor> colors, CancellationToken ct = default)
     {
-        if (!IsConnected || _transport.Spec is not { } spec || colors.Count == 0) return Task.CompletedTask;
-        void Diag(string msg) => Log?.Invoke(LogLevel.Debug, $"[nollie] {msg}");
+        if (!IsConnected || _transport.Spec is not { } spec || colors.Count == 0 || zoneIndex < 0 || zoneIndex >= spec.Channels)
+            return Task.CompletedTask;
 
+        // Nicht hier im Takt-Thread der Effekt-Engine schreiben: Die HID-Schreibzugriffe blockieren, und der Takt-Timer
+        // feuert unabhängig davon weiter — dann stauen sich Frames im Threadpool und die LEDs laufen sekundenlang
+        // hinterher. Stattdessen nur den neuesten Frame je Kanal ablegen; der Sende-Thread schickt ihn.
+        lock (_gate)
+        {
+            if (_pending.Length != spec.Channels) _pending = new RgbColor[]?[spec.Channels];
+            _pending[zoneIndex] = colors.ToArray();
+        }
+        EnsureSender();
+        _wake.Set();
+        return Task.CompletedTask;
+    }
+
+    private void EnsureSender()
+    {
+        if (_sender is not null) return;
+        lock (_gate)
+        {
+            if (_sender is not null) return;
+            _sender = new Thread(SendLoop) { IsBackground = true, Name = "Nollie-Sender" };
+            _sender.Start();
+        }
+    }
+
+    /// <summary>Schickt pro Durchlauf alle geänderten Kanäle und danach — wie OpenRGBs
+    /// RGBController_Nollie::DeviceUpdateLEDs — genau einen „Anzeigen“-Befehl (FastSend). Zwischenstände, die
+    /// während eines Durchlaufs eintreffen, werden verworfen (neuester Frame gewinnt), so entsteht kein Rückstau.</summary>
+    private void SendLoop()
+    {
+        void Diag(string msg) => Log?.Invoke(LogLevel.Debug, $"[nollie] {msg}");
+        while (!_stopping)
+        {
+            _wake.WaitOne(500);
+            if (_stopping) break;
+            // Kurz warten, damit alle Kanäle desselben Engine-Takts in einem Durchlauf (mit einem Show) landen.
+            Thread.Sleep(2);
+
+            RgbColor[]?[] batch;
+            lock (_gate)
+            {
+                batch = _pending;
+                _pending = new RgbColor[]?[batch.Length];
+            }
+            if (_transport.Spec is not { } spec) continue;
+            if (_lastSent.Length != batch.Length) _lastSent = new RgbColor[]?[batch.Length];
+
+            try
+            {
+                bool sentAny = false;
+                for (int zoneIndex = 0; zoneIndex < batch.Length; zoneIndex++)
+                {
+                    if (batch[zoneIndex] is not { } colors) continue;
+                    // Unveränderte Kanäle (z. B. statische Farbe) nicht erneut übertragen.
+                    if (_lastSent[zoneIndex] is { } last && last.AsSpan().SequenceEqual(colors)) continue;
+                    SendChannel(spec, zoneIndex, colors, Diag);
+                    _lastSent[zoneIndex] = colors;
+                    sentAny = true;
+                }
+                if (sentAny && spec.Family == NollieProtocolFamily.FastSend)
+                    _transport.WriteOutputReport(NollieHidProtocol.BuildFastSendShow(), Diag);
+            }
+            catch (Exception ex) { Diag("Senden fehlgeschlagen: " + ex.Message); }
+        }
+    }
+
+    private void SendChannel(NollieDeviceSpec spec, int zoneIndex, IReadOnlyList<RgbColor> colors, Action<string> diag)
+    {
         int channel = spec.ChannelIndex is { Count: > 0 } map && zoneIndex < map.Count ? map[zoneIndex] : zoneIndex;
 
         if (spec.Family == NollieProtocolFamily.HighSpeed)
@@ -73,7 +149,7 @@ public sealed class NollieDeviceProvider : IDeviceProvider, IProviderLog
             bool flag1 = channel == NollieDevices.Flag1Channel;
             bool flag2 = channel == NollieDevices.Flag2Channel;
             var packet = NollieHidProtocol.BuildHighSpeedPacket(channel, colors, flag1, flag2);
-            _transport.WriteOutputReport(packet, Diag);
+            _transport.WriteOutputReport(packet, diag);
             // Original-Treiber wartet hier kurz, damit der Controller den Lastschalter (MOS)
             // sicher umschaltet, bevor das nächste Paket kommt — betrifft nur 2 von 32 Kanälen.
             if (flag1 || flag2) Thread.Sleep(8);
@@ -81,11 +157,8 @@ public sealed class NollieDeviceProvider : IDeviceProvider, IProviderLog
         else
         {
             foreach (var packet in NollieHidProtocol.BuildFastSendPackets(spec, channel, colors))
-                _transport.WriteOutputReport(packet, Diag);
-            _transport.WriteOutputReport(NollieHidProtocol.BuildFastSendShow(), Diag);
+                _transport.WriteOutputReport(packet, diag);
         }
-
-        return Task.CompletedTask;
     }
 
     private int ResolveLedsPerChannel(NollieDeviceSpec spec) =>
@@ -93,7 +166,11 @@ public sealed class NollieDeviceProvider : IDeviceProvider, IProviderLog
 
     public ValueTask DisposeAsync()
     {
+        _stopping = true;
+        _wake.Set();
+        _sender?.Join(1000);
         _transport.Dispose();
+        _wake.Dispose();
         return ValueTask.CompletedTask;
     }
 }

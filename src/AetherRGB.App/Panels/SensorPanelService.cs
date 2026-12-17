@@ -24,6 +24,9 @@ public sealed class SensorPanelService : IDisposable
     /// bleibt die Anzeige an diesen Monitor gebunden — verschwindet er kurz (z. B. USB-Display initialisiert
     /// sich neu), wird pausiert statt auf einen anderen Monitor zu wandern; kommt er zurück, geht's dort weiter.</summary>
     private string? _activeDeviceName;
+    /// <summary>Stabiler Schlüssel (<see cref="DisplayDevices.Key"/>) dieses Monitors — findet ihn auch wieder, wenn
+    /// Windows ihm nach einer Neuinitialisierung eine andere DISPLAY-Nummer gibt.</summary>
+    private string? _activeKey;
 
     public SensorPanelStore Store { get; } = new();
     public SensorPanelRenderer DisplayRenderer { get; }
@@ -49,11 +52,13 @@ public sealed class SensorPanelService : IDisposable
         ApplySources();
     }
 
-    /// <summary>Quellen nach Einstellung an-/abschalten, Display-Fenster öffnen/schließen/verschieben.</summary>
-    public void Apply()
+    /// <summary>Quellen nach Einstellung an-/abschalten, Display-Fenster öffnen/schließen/verschieben.
+    /// <paramref name="reselectMonitor"/>: Monitor neu bewerten (App-Start, Einstellungen gespeichert). Ein Profilwechsel
+    /// (z. B. beim Spielstart) übergibt false — sonst würde die Anzeige dabei auf einen anderen Monitor springen.</summary>
+    public void Apply(bool reselectMonitor = true)
     {
         _hiddenByUser = false;
-        _activeDeviceName = null; // Neu bewerten (App-Start oder Einstellungen gespeichert, z. B. anderer Monitor gewählt).
+        if (reselectMonitor) { _activeDeviceName = null; _activeKey = null; }
         ApplySources();
         ApplyWindow();
     }
@@ -101,11 +106,32 @@ public sealed class SensorPanelService : IDisposable
         return $"Läuft auf {_window.DeviceName}" + (s is null ? "" : $" ({s.Bounds.Width} × {s.Bounds.Height})") + $" — Panel „{_window.Document?.Name}“.";
     }
 
-    /// <summary>Monitore für die Auswahl: Gerätename, Beschreibung.</summary>
-    public static IReadOnlyList<(string DeviceName, string Label)> Monitors() =>
+    /// <summary>Monitore für die Auswahl: Gerätename, stabile Kennung (oder null), Beschreibung inkl. Grafiktreiber —
+    /// so ist das USB-Display (Treiber „WinUSBDisplay“ o. ä.) in der Liste erkennbar.</summary>
+    public static IReadOnlyList<(string DeviceName, string? Id, string Label)> Monitors() =>
         Forms.Screen.AllScreens.OrderBy(s => s.Bounds.X).ThenBy(s => s.Bounds.Y)
-            .Select((s, i) => (s.DeviceName, $"Monitor {i + 1}: {s.Bounds.Width} × {s.Bounds.Height}{(s.Primary ? ", Hauptmonitor" : "")} ({s.DeviceName.TrimStart('\\', '.')})"))
+            .Select((s, i) =>
+            {
+                var adapter = DisplayDevices.AdapterName(s.DeviceName);
+                return (s.DeviceName, DisplayDevices.MonitorId(s.DeviceName),
+                    $"Monitor {i + 1}: {s.Bounds.Width} × {s.Bounds.Height}{(s.Primary ? ", Hauptmonitor" : "")} ({s.DeviceName.TrimStart('\\', '.')})"
+                    + (adapter is null ? "" : $" — {adapter}"));
+            })
             .ToList();
+
+    private static Forms.Screen? FindScreen(Forms.Screen[] screens, string? key, string? deviceName)
+    {
+        if (!string.IsNullOrEmpty(key))
+        {
+            var byKey = screens.FirstOrDefault(s => string.Equals(DisplayDevices.Key(s.DeviceName), key, StringComparison.OrdinalIgnoreCase));
+            if (byKey is not null) return byKey;
+        }
+        // Ohne stabile Kennung (älteres Profil / Treiber liefert keine) nur über den Gerätenamen.
+        if (string.IsNullOrEmpty(key) || string.Equals(key, deviceName, StringComparison.OrdinalIgnoreCase))
+            return string.IsNullOrEmpty(deviceName) ? null
+                : screens.FirstOrDefault(s => string.Equals(s.DeviceName, deviceName, StringComparison.OrdinalIgnoreCase));
+        return null;
+    }
 
     private Forms.Screen? PickScreen(SensorPanelDocument? doc)
     {
@@ -113,10 +139,10 @@ public sealed class SensorPanelService : IDisposable
         var screens = Forms.Screen.AllScreens;
         // Bereits aktiver Monitor: daran festhalten, auch wenn er gerade fehlt (siehe ApplyWindow) —
         // sonst würde ein kurz verschwindender Monitor (Reinit) die Anzeige auf einen anderen wandern lassen.
-        if (_activeDeviceName is not null)
-            return screens.FirstOrDefault(s => string.Equals(s.DeviceName, _activeDeviceName, StringComparison.OrdinalIgnoreCase));
-        if (!string.IsNullOrEmpty(cfg.Monitor))
-            return screens.FirstOrDefault(s => string.Equals(s.DeviceName, cfg.Monitor, StringComparison.OrdinalIgnoreCase));
+        if (_activeKey is not null)
+            return FindScreen(screens, _activeKey, _activeDeviceName);
+        if (!string.IsNullOrEmpty(cfg.MonitorId) || !string.IsNullOrEmpty(cfg.Monitor))
+            return FindScreen(screens, cfg.MonitorId, cfg.Monitor);
         // Automatisch nie den Hauptmonitor zudecken.
         var candidates = screens.Where(s => !s.Primary).ToList();
         if (candidates.Count == 0) return null;
@@ -150,6 +176,7 @@ public sealed class SensorPanelService : IDisposable
             return;
         }
         _activeDeviceName = screen.DeviceName;
+        _activeKey = DisplayDevices.Key(screen.DeviceName);
         if (_window is null)
         {
             _window = new SensorPanelWindow(DisplayRenderer, screen, cfg.Fps, cfg.Topmost);

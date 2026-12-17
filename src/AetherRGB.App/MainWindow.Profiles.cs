@@ -62,7 +62,7 @@ public partial class MainWindow
                 _config.SensorPanel.PanelId = sensorPanelId;
                 try { _config.Save(); }
                 catch (Exception ex) { Log("Sensor-Panel konnte nicht gespeichert werden: " + ExceptionText.Describe(ex), LogLevel.Warning); }
-                _sensorPanels?.Apply();
+                _sensorPanels?.Apply(reselectMonitor: false);
                 ReloadPanelPanelCombo();
             }
             // Immer synchronisieren, auch wenn sich die Einstellung selbst nicht geändert hat — ist der

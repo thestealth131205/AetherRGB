@@ -30,12 +30,16 @@ public partial class LedShapeEditorWindow : Window
     /// <summary>Ergebnis nach "Speichern", sonst null.</summary>
     public LedShape? Result { get; private set; }
 
+    /// <summary>Der im Textfeld eingetragene Name nach "Speichern" — unverändert gleich dem Startwert, falls
+    /// der Nutzer nichts angepasst hat.</summary>
+    public string? NewName { get; private set; }
+
     public LedShapeEditorWindow(string deviceName, int reportedLedCount, LedShape current)
     {
         InitializeComponent();
         _reportedCount = reportedLedCount;
 
-        DeviceNameText.Text = deviceName;
+        DeviceNameBox.Text = deviceName;
         ReportedCountText.Text = reportedLedCount > 0
             ? $"Das Gerät meldet {reportedLedCount} LED(s)."
             : "Das Gerät meldet keine LED-Anzahl — bitte selbst angeben.";
@@ -244,6 +248,7 @@ public partial class LedShapeEditorWindow : Window
             return;
         }
         Result = BuildShape();
+        NewName = DeviceNameBox.Text.Trim();
         DialogResult = true;
     }
 

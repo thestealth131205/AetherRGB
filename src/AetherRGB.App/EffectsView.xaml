@@ -157,7 +157,7 @@
 
                 <ListBox x:Name="DeviceListBox" Style="{StaticResource DeviceListBox}"
                          PreviewMouseLeftButtonDown="OnDeviceListMouseDown" PreviewMouseMove="OnDeviceListMouseMove"
-                         MouseDoubleClick="OnDeviceListDoubleClick">
+                         MouseDoubleClick="OnDeviceListDoubleClick" SelectionChanged="OnDeviceListSelectionChanged">
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <Border Padding="10,8" Background="Transparent" Cursor="Hand">

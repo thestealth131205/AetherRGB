@@ -17,6 +17,8 @@
             <SolidColorBrush x:Key="BrushText" Color="#E7E8EC" />
             <SolidColorBrush x:Key="BrushTextMuted" Color="#8C8FA0" />
             <SolidColorBrush x:Key="BrushDanger" Color="#EF4444" />
+            <SolidColorBrush x:Key="BrushDeviceSelected" Color="#FF4FD1" />
+            <SolidColorBrush x:Key="BrushDeviceSelectedBg" Color="#3A1F38" />
             <SolidColorBrush x:Key="BrushSuccess" Color="#22C55E" />
             <SolidColorBrush x:Key="BrushWarning" Color="#F59E0B" />
 
@@ -490,7 +492,9 @@
                                                 <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource BrushBorder}" />
                                             </Trigger>
                                             <Trigger Property="IsSelected" Value="True">
-                                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource BrushAccent}" />
+                                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource BrushDeviceSelected}" />
+                                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource BrushDeviceSelectedBg}" />
+                                                <Setter TargetName="Bd" Property="BorderThickness" Value="2" />
                                             </Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
