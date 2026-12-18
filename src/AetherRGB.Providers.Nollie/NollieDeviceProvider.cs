@@ -21,6 +21,17 @@ public sealed class NollieDeviceProvider : IDeviceProvider, IProviderLog
     /// 126 beim Nollie 8CH). Überschreibbar, falls kürzere/längere Strips angeschlossen sind.</summary>
     public int LedsPerChannelOverride { get; set; }
 
+    private int _targetFps = 30;
+
+    /// <summary>Wiedergabe-/Ansteuerungsrate zum Hub (wie der FPS-Regler in der Nollie-Originalsoftware).
+    /// Standard 30, geklemmt auf 1..80 — höhere Werte brachten am Original-Hub keinen sichtbaren
+    /// Vorteil mehr und erhöhen nur unnötig die USB-Last.</summary>
+    public int TargetFps
+    {
+        get => _targetFps;
+        set => _targetFps = Math.Clamp(value, 1, 80);
+    }
+
     public event Action<LogLevel, string>? Log;
 
     private readonly NollieHidTransport _transport = new();
@@ -105,12 +116,24 @@ public sealed class NollieDeviceProvider : IDeviceProvider, IProviderLog
     private void SendLoop()
     {
         void Diag(string msg) => Log?.Invoke(LogLevel.Debug, $"[nollie] {msg}");
+        var lastSendAt = DateTime.MinValue;
         while (!_stopping)
         {
             _wake.WaitOne(500);
             if (_stopping) break;
+
+            // Auf die eingestellte Wiedergaberate drosseln (Standard 30 FPS, wie im Nollie-Original):
+            // Liefert die Effekt-Engine schneller neue Frames, als der Hub abspielen soll, wird hier
+            // gewartet statt jeden Frame durchzureichen — Zwischenstände gewinnt sowieso nur der neueste.
+            double minIntervalMs = 1000.0 / TargetFps;
+            double sinceLastMs = (DateTime.UtcNow - lastSendAt).TotalMilliseconds;
+            if (sinceLastMs < minIntervalMs)
+                Thread.Sleep((int)(minIntervalMs - sinceLastMs));
+            if (_stopping) break;
+
             // Kurz warten, damit alle Kanäle desselben Engine-Takts in einem Durchlauf (mit einem Show) landen.
             Thread.Sleep(2);
+            lastSendAt = DateTime.UtcNow;
 
             RgbColor[]?[] batch;
             lock (_gate)

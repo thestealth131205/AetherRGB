@@ -31,9 +31,15 @@ public static class EffectCatalog
     public static readonly IReadOnlyList<EffectDescriptor> BuiltIn = new[]
     {
         new EffectDescriptor("rainbow-wave", "Regenbogen-Welle", () => new CanvasRainbowWaveEffect()),
-        new EffectDescriptor("gradient-sweep", "Farbverlauf",
+        new EffectDescriptor("gradient-sweep", "Farbverlauf (diagonal)",
             new[] { new EffectColorSlot("Farbe 1", RgbColor.FromHex("#3B82F6")), new EffectColorSlot("Farbe 2", RgbColor.FromHex("#EC4899")) },
             c => new CanvasGradientSweepEffect(c[0], c[1])),
+        new EffectDescriptor("gradient-sweep-vertical", "Farbverlauf (oben nach unten)",
+            new[] { new EffectColorSlot("Farbe 1", RgbColor.FromHex("#3B82F6")), new EffectColorSlot("Farbe 2", RgbColor.FromHex("#EC4899")) },
+            c => new CanvasGradientSweepEffect(c[0], c[1], angleDegrees: 90, name: "Farbverlauf (oben nach unten)")),
+        new EffectDescriptor("gradient-sweep-horizontal", "Farbverlauf (links nach rechts)",
+            new[] { new EffectColorSlot("Farbe 1", RgbColor.FromHex("#3B82F6")), new EffectColorSlot("Farbe 2", RgbColor.FromHex("#EC4899")) },
+            c => new CanvasGradientSweepEffect(c[0], c[1], angleDegrees: 0, name: "Farbverlauf (links nach rechts)")),
         new EffectDescriptor("radial-pulse", "Radialer Puls",
             new[] { new EffectColorSlot("Farbe", RgbColor.FromHex("#10B981")) },
             c => new CanvasRadialPulseEffect(c[0])),

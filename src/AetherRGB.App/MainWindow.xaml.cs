@@ -378,7 +378,7 @@ public partial class MainWindow : Window
 
         if (_config.Nollie.Enabled)
         {
-            _nollieProvider = new NollieDeviceProvider { LedsPerChannelOverride = _config.Nollie.LedsPerChannelOverride };
+            _nollieProvider = new NollieDeviceProvider { LedsPerChannelOverride = _config.Nollie.LedsPerChannelOverride, TargetFps = _config.Nollie.TargetFps };
             _registry.Register(_nollieProvider);
         }
 
@@ -596,6 +596,8 @@ public partial class MainWindow : Window
 
         NollieEnabledCheck.IsChecked = _config.Nollie.Enabled;
         NollieLedsPerChannelBox.Text = _config.Nollie.LedsPerChannelOverride > 0 ? _config.Nollie.LedsPerChannelOverride.ToString() : "";
+        NollieFpsSlider.Value = Math.Clamp(_config.Nollie.TargetFps, 1, 80);
+        NollieFpsValueText.Text = $"{(int)NollieFpsSlider.Value} FPS";
 
         PolychromeEnabledCheck.IsChecked = _config.AsRockPolychrome.Enabled;
         ArcticEnabledCheck.IsChecked = _config.Arctic.Enabled;
@@ -680,6 +682,8 @@ public partial class MainWindow : Window
 
         _config.Nollie.Enabled = NollieEnabledCheck.IsChecked == true;
         _config.Nollie.LedsPerChannelOverride = int.TryParse(NollieLedsPerChannelBox.Text.Trim(), out var nollieLeds) && nollieLeds > 0 ? nollieLeds : 0;
+        _config.Nollie.TargetFps = (int)NollieFpsSlider.Value;
+        if (_nollieProvider is not null) _nollieProvider.TargetFps = _config.Nollie.TargetFps;
 
         _config.AsRockPolychrome.Enabled = PolychromeEnabledCheck.IsChecked == true;
         _config.Arctic.Enabled = ArcticEnabledCheck.IsChecked == true;
@@ -1335,6 +1339,12 @@ public partial class MainWindow : Window
     }
 
     // ===================== Nollie-ARGB-Hub-Test =====================
+
+    private void OnNollieFpsSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (NollieFpsValueText is null) return;
+        NollieFpsValueText.Text = $"{(int)e.NewValue} FPS";
+    }
 
     private async void OnNollieTestClick(object sender, RoutedEventArgs e)
     {

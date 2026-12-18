@@ -200,6 +200,10 @@ public sealed class NollieConfig
     /// <summary>0 = die vom erkannten Modell gemeldete Standard-LED-Zahl je Kanal verwenden (z. B. 126
     /// beim Nollie 8CH, passend zur Herstellerangabe "126 LED/Port").</summary>
     public int LedsPerChannelOverride { get; set; }
+
+    /// <summary>Wiedergabe-/Ansteuerungsrate zum Hub, analog zum FPS-Regler in der Nollie-Originalsoftware.
+    /// Standard 30 FPS (lief dort flüssig), bis maximal 80 FPS begrenzbar.</summary>
+    public int TargetFps { get; set; } = 30;
 }
 
 /// <summary>Arctic-4-Kanal-RGB-Controller (CH341-USB-Seriell-Adapter), ohne OpenRGB. Protokoll ist

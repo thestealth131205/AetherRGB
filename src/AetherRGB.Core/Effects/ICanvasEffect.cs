@@ -124,18 +124,19 @@ public sealed class CanvasRadialPulseEffect : ICanvasEffect
 /// das einfachste "male die Fläche an"-Muster, auf dem jedes Gerät seinen Ausschnitt zeigt.</summary>
 public sealed class CanvasGradientSweepEffect : ICanvasEffect
 {
-    public string Name => "Farbverlauf";
+    public string Name { get; }
     private readonly RgbColor _from;
     private readonly RgbColor _to;
     private readonly double _angleDegrees;
     private readonly double _speedHz;
 
-    public CanvasGradientSweepEffect(RgbColor from, RgbColor to, double angleDegrees = 45, double speedHz = 0.1)
+    public CanvasGradientSweepEffect(RgbColor from, RgbColor to, double angleDegrees = 45, double speedHz = 0.1, string name = "Farbverlauf")
     {
         _from = from;
         _to = to;
         _angleDegrees = angleDegrees;
         _speedHz = speedHz;
+        Name = name;
     }
 
     public RgbColor Sample(double x, double y, double canvasWidth, double canvasHeight, TimeSpan elapsed)

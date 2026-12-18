@@ -227,6 +227,12 @@
                                     <TextBlock Text="LEDs pro Kanal (leer = Herstellerangabe des erkannten Modells):" VerticalAlignment="Center" Margin="0,0,8,0" />
                                     <TextBox x:Name="NollieLedsPerChannelBox" Width="70" />
                                 </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                    <TextBlock Text="Wiedergaberate (wie der FPS-Regler in der Nollie-Originalsoftware):" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <Slider x:Name="NollieFpsSlider" Width="160" Minimum="1" Maximum="80" Value="30" IsSnapToTickEnabled="True" TickFrequency="1"
+                                            ValueChanged="OnNollieFpsSliderChanged" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="NollieFpsValueText" Text="30 FPS" VerticalAlignment="Center" Margin="8,0,0,0" MinWidth="55" />
+                                </StackPanel>
                                 <Button x:Name="NollieTestButton" Content="Nollie-Test (alle Kanäle magenta)" HorizontalAlignment="Left" Click="OnNollieTestClick" />
                             </StackPanel>
                         </Border>

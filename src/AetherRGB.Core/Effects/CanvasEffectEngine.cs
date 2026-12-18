@@ -38,6 +38,10 @@ public sealed class CanvasEffectEngine : IDisposable
     private (string DeviceId, int ZoneIndex, int LedCount)? _identifyTarget;
     private TimeSpan _identifyUntil;
     private bool _identifySentOnce;
+    /// <summary>War die Zone während des aktuellen Identify-Fensters mindestens einmal in einem
+    /// laufenden Fenster platziert? Falls nicht, überschreibt kein Effekt die Markierungsfarbe mehr,
+    /// sobald das Fenster abläuft -> dann muss die Engine selbst einmal Schwarz nachsenden.</summary>
+    private bool _identifyWasPlaced;
     private static readonly RgbColor IdentifyColor = RgbColor.FromHex("FF4FD1"); // siehe App.xaml BrushDeviceSelected
 
     /// <summary>Markiert <paramref name="deviceId"/>/<paramref name="zoneIndex"/> für <paramref name="duration"/>
@@ -51,6 +55,7 @@ public sealed class CanvasEffectEngine : IDisposable
             _identifyTarget = deviceId is null ? null : (deviceId, zoneIndex, ledCount);
             _identifyUntil = _clock.Elapsed + duration;
             _identifySentOnce = false;
+            _identifyWasPlaced = false;
         }
     }
 
@@ -165,12 +170,34 @@ public sealed class CanvasEffectEngine : IDisposable
     private void Tick(TimeSpan elapsed)
     {
         (string DeviceId, int ZoneIndex, int LedCount)? identify = null;
+        (string DeviceId, int ZoneIndex, int LedCount)? expiredUnplaced = null;
         lock (_identifyLock)
         {
             if (_identifyTarget is { } target)
             {
                 if (elapsed <= _identifyUntil) identify = target;
-                else _identifyTarget = null; // Zeitfenster abgelaufen -> Effekt läuft ab jetzt wieder normal.
+                else
+                {
+                    // Zeitfenster abgelaufen -> Effekt läuft ab jetzt wieder normal. War die Zone aber in
+                    // keinem laufenden Fenster platziert, überschreibt sie nie wieder jemand -> einmal
+                    // Schwarz nachsenden, sonst bliebe die Markierungsfarbe für immer stehen.
+                    if (!_identifyWasPlaced) expiredUnplaced = target;
+                    _identifyTarget = null;
+                }
+            }
+        }
+
+        if (expiredUnplaced is { } expired)
+        {
+            var provider = _registry.FindProviderFor(expired.DeviceId);
+            if (provider is not null && provider.IsConnected)
+            {
+                var colors = SolidColors(RgbColor.Black, expired.LedCount);
+                var deviceId = expired.DeviceId;
+                _ = provider.SetZoneColorsAsync(deviceId, expired.ZoneIndex, colors).ContinueWith(t =>
+                {
+                    if (t.Exception is not null) ReportSendError(deviceId, t.Exception);
+                }, TaskScheduler.Default);
             }
         }
 
@@ -187,7 +214,11 @@ public sealed class CanvasEffectEngine : IDisposable
                     if (provider is null || !provider.IsConnected) continue;
 
                     bool isIdentifyTarget = identify is { } id && id.DeviceId == item.DeviceId && id.ZoneIndex == item.ZoneIndex;
-                    if (isIdentifyTarget) identifyMatchedItem = true;
+                    if (isIdentifyTarget)
+                    {
+                        identifyMatchedItem = true;
+                        lock (_identifyLock) _identifyWasPlaced = true;
+                    }
 
                     if (provider is IFrameSourceProvider pull)
                     {
