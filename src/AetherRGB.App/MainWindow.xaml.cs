@@ -973,6 +973,7 @@ public partial class MainWindow : Window
             return;
         }
         _screenEditor = new ScreenRegionEditorWindow(_screenProfiles, _screenCapture, _config.ScreenSync, ScreenHub.Shared.CurrentProfile?.Id, _profiles) { Owner = this };
+        _screenEditor.SaveConfig = () => _config.Save();
         _screenEditor.LogMessage += Log;
         _screenEditor.Closed += (_, _) => _screenEditor = null;
         _screenEditor.Show();

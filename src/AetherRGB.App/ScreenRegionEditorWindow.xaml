@@ -28,7 +28,7 @@
             <Button x:Name="SaveButton" Content="💾  Speichern" Style="{StaticResource PrimaryButton}" Margin="0,0,24,0" Click="OnSaveClick" ToolTip="Strg+S" />
 
             <TextBlock Text="Monitor" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="0,0,8,0" />
-            <ComboBox x:Name="MonitorCombo" Width="260" Margin="0,0,6,0" />
+            <ComboBox x:Name="MonitorCombo" Width="260" Margin="0,0,6,0" SelectionChanged="OnMonitorComboChanged" />
             <Button Content="📷  Standbild" Margin="0,0,6,0" Click="OnStillClick" ToolTip="Den gewählten Monitor jetzt aufnehmen" />
             <Button Content="📷  in 5 s" Margin="0,0,6,0" Click="OnStillDelayedClick"
                     ToolTip="Aufnahme in 5 Sekunden — Zeit, um ins Spiel zu wechseln" />

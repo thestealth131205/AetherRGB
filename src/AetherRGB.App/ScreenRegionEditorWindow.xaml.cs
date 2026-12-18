@@ -31,6 +31,11 @@ public partial class ScreenRegionEditorWindow : Window
 
     public event Action<string, LogLevel>? LogMessage;
 
+    /// <summary>Speichert die <see cref="AetherRGB.Core.Config.AppConfig"/>, zu der <see cref="_config"/> gehört — gesetzt
+    /// von MainWindow. Ohne das würde eine hier gewählte Monitor-Zuordnung nur im Speicher landen und nach einem
+    /// Neustart wieder auf den vorherigen Monitor zurückfallen.</summary>
+    public Action? SaveConfig { get; set; }
+
     private ScreenProfile _profile = new();
     private bool _dirty, _suppress;
 
@@ -64,9 +69,11 @@ public partial class ScreenRegionEditorWindow : Window
         InitializeComponent();
         CanvasPreview.Source = _preview;
 
+        _suppress = true;
         MonitorCombo.Items.Add(AutoMonitorLabel);
         foreach (var m in ScreenCaptureService.GetMonitors()) MonitorCombo.Items.Add(m);
         MonitorCombo.SelectedItem = MonitorCombo.Items.OfType<MonitorInfo>().FirstOrDefault(m => m.DeviceName == config.Monitor) ?? (object)AutoMonitorLabel;
+        _suppress = false;
 
         if (_lightingProfiles is not null)
             foreach (var p in _lightingProfiles.Profiles) AutoProfileCombo.Items.Add(p);
@@ -173,6 +180,20 @@ public partial class ScreenRegionEditorWindow : Window
                 MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         LoadProfile(template);
         MarkDirty();
+    }
+
+    /// <summary>Der hier gewählte Monitor ist der tatsächliche Bildschirm-Sync-Ziel-Monitor (dieselbe Einstellung wie
+    /// in Einstellungen → Bildschirm-Sync) — anders als Profil-Änderungen wird er sofort übernommen, nicht erst beim
+    /// Klick auf „Speichern“, weil er sonst beim Schließen des Fensters ohne „Speichern“ stillschweigend verloren ginge.</summary>
+    private void OnMonitorComboChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppress) return;
+        var monitor = SelectedMonitor ?? "";
+        if (_config.Monitor == monitor) return;
+        _config.Monitor = monitor;
+        SaveConfig?.Invoke();
+        _capture.Reconfigure();
+        Log($"Bildschirm-Sync-Monitor geändert: {(MonitorCombo.SelectedItem as MonitorInfo)?.Label ?? AutoMonitorLabel}.");
     }
 
     private void OnSaveClick(object sender, RoutedEventArgs e) => Save();
