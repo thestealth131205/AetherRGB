@@ -324,6 +324,9 @@ public partial class MainWindow : Window
         // entsorgte Registry senden.
         _engine.SetRegistry(_registry);
         _registry.ProviderError += (providerId, ex) => Log($"[{providerId}] {ExceptionText.Describe(ex)}", LogLevel.Error);
+        _registry.ProviderTimedOut += (provider, limit) => Log(
+            $"[{provider.ProviderId}] antwortet nicht innerhalb von {limit.TotalSeconds:0} s — übersprungen, die Gerätesuche läuft ohne ihn weiter. " +
+            "Wird er später fertig, erscheinen seine Geräte bei der nächsten Suche.", LogLevel.Warning);
         _registry.ProviderConnectFinished += (provider, elapsed) => Log(
             $"[{provider.ProviderId}] {(provider.IsConnected ? "verbunden" : "nicht verbunden")} ({elapsed.TotalMilliseconds:0} ms)",
             provider.IsConnected ? LogLevel.Info : LogLevel.Warning);
@@ -1690,6 +1693,8 @@ public partial class MainWindow : Window
     /// (egal ob über den Test-Button oder die normale Geräte-Suche beim Start/Refresh).</summary>
     private bool ConfirmAsRockSmbusRisk()
     {
+        // Die Gerätesuche verbindet Provider im Hintergrund; der Dialog muss auf den UI-Thread
+        if (!Dispatcher.CheckAccess()) return Dispatcher.Invoke(ConfirmAsRockSmbusRisk);
         var confirm = MessageBox.Show(this,
             "ASRock-Polychrome-v2-SMBus-Zugriff ist EXPERIMENTELL und UNGETESTET — AetherRGB hat dafür " +
             "keine eigene Testhardware. SMBus wird auch von RAM-SPD-EEPROMs und Hardware-Sensoren genutzt; " +
