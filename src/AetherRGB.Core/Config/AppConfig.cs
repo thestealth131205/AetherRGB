@@ -277,6 +277,14 @@ public sealed class AsRockPolychromeConfig
 public sealed class MsiMotherboardConfig
 {
     public bool Enabled { get; set; } = true;
+
+    /// <summary>LED-Anzahl an JRAINBOW1/JRAINBOW2 (185-Byte-Boards wie das B550 Gaming Plus).
+    /// 0 = den im Board gespeicherten Wert verwenden.</summary>
+    public int JRainbow1Leds { get; set; }
+    public int JRainbow2Leds { get; set; }
+
+    /// <summary>Höchstens so viele Farbbilder pro Sekunde an das Board (185-Byte-Generation).</summary>
+    public int MaxFps { get; set; } = 30;
 }
 
 /// <summary>ASRock-Mainboard-SMBus-Controller (Polychrome v2, Chipsatz-SMBus-Adresse 0x6A), ohne
@@ -297,6 +305,21 @@ public sealed class AsRockSmbusConfig
     /// bewusst NICHT automatisch aus dem Internet nach — der Nutzer muss sie selbst von pawnio.eu/
     /// GitHub beziehen und hier per Datei-Picker auswählen (siehe MainWindow-Einstellungen).</summary>
     public string ModulePath { get; set; } = "";
+}
+
+/// <summary>RGB-Arbeitsspeicher mit ENE-Controller (z. B. G.Skill Trident Z RGB/Neo) direkt am AMD-
+/// Chipsatz-SMBus, ohne OpenRGB/PawnIO/Hersteller-Software (Port-Treiber kommt aus der ohnehin
+/// mitgelieferten LibreHardwareMonitorLib). Protokoll aus OpenRGB portiert und am MSI B550 Gaming Plus
+/// gegen echte Hardware geprüft. Standardmäßig aus, weil SMBus auch RAM-SPD und Sensoren trägt.</summary>
+public sealed class EneDramConfig
+{
+    public bool Enabled { get; set; }
+
+    /// <summary>Riegel, die sich eine SMBus-Adresse teilen (MSI Center legt z. B. alle auf 0x70), auf
+    /// eigene Adressen verteilen, damit jeder einzeln steuerbar ist. Flüchtig bis zum Kaltstart.</summary>
+    public bool SplitSharedAddresses { get; set; } = true;
+
+    public int MaxFps { get; set; } = 30;
 }
 
 /// <summary>FanBus-Lüfter-/LED-Hub (serielle TTL-Schnittstelle, 38400 Baud), ohne OpenRGB. Protokoll
@@ -407,6 +430,7 @@ public sealed class AppConfig
     public AsRockPolychromeConfig AsRockPolychrome { get; set; } = new();
     public AsRockSmbusConfig AsRockSmbus { get; set; } = new();
     public FanBusConfig FanBus { get; set; } = new();
+    public EneDramConfig EneDram { get; set; } = new();
     public ZuoyaX51Config ZuoyaX51 { get; set; } = new();
     public ScreenSyncConfig ScreenSync { get; set; } = new();
     public SensorPanelConfig SensorPanel { get; set; } = new();

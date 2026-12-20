@@ -809,7 +809,10 @@ public sealed class MsiMysticLightSdkDeviceProvider : IDeviceProvider, IProvider
         _stopping = true;
         _stopEvent.Set();
         _wake.Set();
-        _worker?.Join(2000);
+        // Hängt der Sende-Thread noch in einem SDK-Aufruf, dürfen die Wait-Handles nicht entsorgt werden:
+        // sonst wirft sein nächstes WaitOne eine ObjectDisposedException auf einem Hintergrund-Thread und
+        // beendet die ganze App (crash.log 2026-12-17). Dann räumt der GC sie später auf.
+        bool workerExited = _worker is null || _worker.Join(2000);
         lock (_sdkLock)
         {
             if (IsConnected && _sdk is not null)
@@ -818,8 +821,11 @@ public sealed class MsiMysticLightSdkDeviceProvider : IDeviceProvider, IProvider
             }
             IsConnected = false;
         }
-        _wake.Dispose();
-        _stopEvent.Dispose();
+        if (workerExited)
+        {
+            _wake.Dispose();
+            _stopEvent.Dispose();
+        }
         return ValueTask.CompletedTask;
     }
 }

@@ -37,6 +37,7 @@ using AetherRGB.Providers.AsusAuraUsb;
 using AetherRGB.Providers.MsiMotherboard;
 using AetherRGB.Providers.AsRockSmbus;
 using AetherRGB.Providers.FanBus;
+using AetherRGB.Providers.EneSmbus;
 using AetherRGB.Providers.ZuoyaX51;
 using AetherRGB.Providers.Wled;
 
@@ -87,6 +88,7 @@ public partial class MainWindow : Window
     private MsiMotherboardDeviceProvider? _msiMotherboardProvider;
     private AsRockSmbusDeviceProvider? _asRockSmbusProvider;
     private FanBusDeviceProvider? _fanBusProvider;
+    private EneDramDeviceProvider? _eneDramProvider;
     private ZuoyaX51DeviceProvider? _zuoyaProvider;
     private readonly ZuoyaStore _zuoyaStore = ZuoyaStore.LoadOrCreate();
     private readonly MsiBoardInfo? _msiBoard = MsiBoardDetector.Detect();
@@ -426,7 +428,7 @@ public partial class MainWindow : Window
 
         if (_config.MsiMotherboard.Enabled)
         {
-            _msiMotherboardProvider = new MsiMotherboardDeviceProvider();
+            _msiMotherboardProvider = CreateMsiMotherboardProvider();
             _registry.Register(_msiMotherboardProvider);
         }
 
@@ -449,6 +451,15 @@ public partial class MainWindow : Window
         {
             _fanBusProvider = new FanBusDeviceProvider { ComPort = _config.FanBus.ComPort };
             _registry.Register(_fanBusProvider);
+        }
+
+        // ENE-RGB-Arbeitsspeicher direkt am AMD-Chipsatz-SMBus (am MSI B550 Gaming Plus gegen echte
+        // Hardware geprüft). Opt-in, weil derselbe Bus RAM-SPD und Sensoren trägt.
+        _eneDramProvider = null;
+        if (_config.EneDram.Enabled)
+        {
+            _eneDramProvider = CreateEneDramProvider();
+            _registry.Register(_eneDramProvider);
         }
 
         if (_config.ZuoyaX51.Enabled)
@@ -608,9 +619,13 @@ public partial class MainWindow : Window
         AsusAuraUsbEnabledCheck.IsChecked = _config.AsusAuraUsb.Enabled;
         AsusAuraUsbLedCountBox.Text = _config.AsusAuraUsb.AddressableLedCountOverride > 0 ? _config.AsusAuraUsb.AddressableLedCountOverride.ToString() : "";
         MsiMotherboardEnabledCheck.IsChecked = _config.MsiMotherboard.Enabled;
+        MsiJRainbow1LedsBox.Text = _config.MsiMotherboard.JRainbow1Leds.ToString();
+        MsiJRainbow2LedsBox.Text = _config.MsiMotherboard.JRainbow2Leds.ToString();
         AsRockSmbusEnabledCheck.IsChecked = _config.AsRockSmbus.Enabled;
         AsRockSmbusModulePathBox.Text = _config.AsRockSmbus.ModulePath;
         FanBusEnabledCheck.IsChecked = _config.FanBus.Enabled;
+        EneDramEnabledCheck.IsChecked = _config.EneDram.Enabled;
+        EneDramSplitCheck.IsChecked = _config.EneDram.SplitSharedAddresses;
         FanBusComPortBox.Text = _config.FanBus.ComPort;
 
         HaEnabledCheck.IsChecked = _config.HomeAssistant.Enabled;
@@ -694,9 +709,13 @@ public partial class MainWindow : Window
         _config.AsusAuraUsb.Enabled = AsusAuraUsbEnabledCheck.IsChecked == true;
         _config.AsusAuraUsb.AddressableLedCountOverride = int.TryParse(AsusAuraUsbLedCountBox.Text.Trim(), out var auraLeds) && auraLeds > 0 ? auraLeds : 30;
         _config.MsiMotherboard.Enabled = MsiMotherboardEnabledCheck.IsChecked == true;
+        _config.MsiMotherboard.JRainbow1Leds = int.TryParse(MsiJRainbow1LedsBox.Text, out var jr1) ? Math.Clamp(jr1, 0, 200) : 0;
+        _config.MsiMotherboard.JRainbow2Leds = int.TryParse(MsiJRainbow2LedsBox.Text, out var jr2) ? Math.Clamp(jr2, 0, 240) : 0;
         _config.AsRockSmbus.Enabled = AsRockSmbusEnabledCheck.IsChecked == true;
         _config.AsRockSmbus.ModulePath = AsRockSmbusModulePathBox.Text.Trim();
         _config.FanBus.Enabled = FanBusEnabledCheck.IsChecked == true;
+        _config.EneDram.Enabled = EneDramEnabledCheck.IsChecked == true;
+        _config.EneDram.SplitSharedAddresses = EneDramSplitCheck.IsChecked == true;
         _config.FanBus.ComPort = FanBusComPortBox.Text.Trim();
 
         _config.HomeAssistant.Enabled = HaEnabledCheck.IsChecked == true;
@@ -1621,9 +1640,19 @@ public partial class MainWindow : Window
 
     // ===================== MSI-Mainboard-Test (112-Byte, verifiziertes Protokoll) =====================
 
+    /// <summary>185-Byte-Boards nur direkt ansteuern, wenn nicht gleichzeitig das MSI-SDK-Backend
+    /// dieselben Header über MSI Center bedient.</summary>
+    private MsiMotherboardDeviceProvider CreateMsiMotherboardProvider() => new()
+    {
+        Enable185 = _config.MsiMysticLight.Backend != MsiBackend.MysticLightSdk,
+        JRainbow1Leds = _config.MsiMotherboard.JRainbow1Leds,
+        JRainbow2Leds = _config.MsiMotherboard.JRainbow2Leds,
+        MaxFps = _config.MsiMotherboard.MaxFps
+    };
+
     private async void OnMsiMotherboardTestClick(object sender, RoutedEventArgs e)
     {
-        var provider = _msiMotherboardProvider ?? new MsiMotherboardDeviceProvider();
+        var provider = _msiMotherboardProvider ?? CreateMsiMotherboardProvider();
         if (provider != _msiMotherboardProvider) provider.Log += (level, msg) => Log("[msimotherboard] " + msg, level);
 
         await provider.ConnectAsync();
@@ -1648,8 +1677,9 @@ public partial class MainWindow : Window
             await provider.SetZoneColorAsync(device.Id, zone.Index, new RgbColor(255, 0, 255));
 
         MessageBox.Show(this,
-            $"Magenta an alle {device.Zones.Count} Zonen von „{device.Name}“ gesendet. Leuchten JRGB1/JRAINBOW1/JCORSAIR/Onboard-LEDs jetzt magenta?",
+            $"Magenta an alle {device.Zones.Count} Zonen von „{device.Name}“ gesendet ({string.Join(", ", device.Zones.Select(z => z.Name))}). Leuchten sie jetzt magenta?",
             "AetherRGB — MSI-Mainboard-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
+        if (provider != _msiMotherboardProvider) await provider.DisposeAsync();
     }
 
     // ===== ASRock Polychrome v2 SMBus (EXPERIMENTELL/UNGETESTET — Chipsatz-Zugriff, Risiko für Hardware-Schäden) =====
@@ -1715,6 +1745,52 @@ public partial class MainWindow : Window
         MessageBox.Show(this,
             $"Magenta an alle {device.Zones.Count} Zonen von „{device.Name}“ gesendet. Leuchten die Polychrome-Header jetzt magenta?",
             "AetherRGB — ASRock-SMBus-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    // ===================== ENE-RGB-Arbeitsspeicher (AMD-Chipsatz-SMBus) =====================
+
+    private EneDramDeviceProvider CreateEneDramProvider() => new()
+    {
+        EnsureDriver = InpOutDriverLoader.EnsureDriver,
+        SplitSharedAddresses = _config.EneDram.SplitSharedAddresses,
+        MaxFps = _config.EneDram.MaxFps
+    };
+
+    private async void OnEneDramTestClick(object sender, RoutedEventArgs e)
+    {
+        // Ein laufender Provider hält den Direct-Modus — für den Test denselben verwenden statt einen zweiten.
+        bool temporary = _eneDramProvider is null;
+        var provider = _eneDramProvider ?? new EneDramDeviceProvider
+        {
+            EnsureDriver = InpOutDriverLoader.EnsureDriver,
+            SplitSharedAddresses = EneDramSplitCheck.IsChecked == true
+        };
+        if (temporary) provider.Log += (level, msg) => Log("[enedram] " + msg, level);
+
+        try
+        {
+            if (!provider.IsConnected) await provider.ConnectAsync();
+            var devices = await provider.GetDevicesAsync();
+            if (devices.Count == 0)
+            {
+                MessageBox.Show(this, "Kein RGB-Arbeitsspeicher mit ENE-Controller gefunden — Details siehe Log unten.",
+                    "AetherRGB — Arbeitsspeicher-Test", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            var palette = new[] { new RgbColor(255, 0, 0), new RgbColor(0, 0, 255), new RgbColor(0, 255, 0), new RgbColor(255, 255, 0) };
+            for (int i = 0; i < devices.Count; i++)
+                await provider.SetZoneColorAsync(devices[i].Id, 0, palette[i % palette.Length]);
+
+            MessageBox.Show(this,
+                string.Join("\n", devices.Select((d, i) => $"{d.Name}: {new[] { "rot", "blau", "grün", "gelb" }[i % 4]}")) +
+                "\n\nZeigt jeder Riegel seine Farbe?",
+                "AetherRGB — Arbeitsspeicher-Test: Ergebnis", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        finally
+        {
+            if (temporary) await provider.DisposeAsync();
+        }
     }
 
     // ===================== FanBus-Test (TTL-Serial-Lüfter-/LED-Hub) =====================

@@ -314,9 +314,16 @@
                         <!-- MSI Mystic Light Mainboard (112-Byte, verifiziertes HID-Protokoll) -->
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
-                                <CheckBox x:Name="MsiMotherboardEnabledCheck" Content="MSI Mystic-Light-Mainboard (112-Byte-Generation, verifiziertes HID-Protokoll, ohne OpenRGB)" FontWeight="SemiBold" />
-                                <TextBlock Text="Steuert JRGB1-, JRAINBOW1-, JCORSAIR-Header und die Onboard-LED-Kette direkt per USB-HID — Protokoll 1:1 aus dem quelloffenen OpenRGB-Treiber übernommen, verifiziert (nicht geraten wie der ältere Mystic-Light-Rateversuch weiter unten). Deckt nur die älteste/kleinste Paket-Generation (112 Byte) ab; Boards mit 162-/185-/761-Byte-Paketen werden hier (noch) nicht erkannt."
+                                <CheckBox x:Name="MsiMotherboardEnabledCheck" Content="MSI Mystic-Light-Mainboard direkt per USB-HID (ohne MSI Center, ohne OpenRGB)" FontWeight="SemiBold" />
+                                <TextBlock Text="112-Byte-Boards: JRGB1, JRAINBOW1, JCORSAIR und Onboard-LEDs. 185-Byte-Boards (bisher verifiziert: MPG B550 GAMING PLUS): Onboard/PCH, JRGB1, JRAINBOW1 und JRAINBOW2 LED für LED. Die 185-Byte-Steuerung ist aus, solange oben das MSI-SDK-Backend gewählt ist. Die Board-Beleuchtung muss im BIOS („EZ LED Control“) bzw. in MSI Center eingeschaltet bleiben, sonst bleibt alles dunkel."
                                            Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,10" />
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                    <TextBlock Text="LEDs an JRAINBOW1:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{StaticResource BrushText}" />
+                                    <TextBox x:Name="MsiJRainbow1LedsBox" Width="50" Margin="0,0,16,0" />
+                                    <TextBlock Text="JRAINBOW2:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{StaticResource BrushText}" />
+                                    <TextBox x:Name="MsiJRainbow2LedsBox" Width="50" Margin="0,0,10,0" />
+                                    <TextBlock Text="(0 = Wert aus dem Board)" VerticalAlignment="Center" Style="{StaticResource MutedText}" />
+                                </StackPanel>
                                 <Button x:Name="MsiMotherboardTestButton" Content="MSI-Mainboard-Test (alle Zonen magenta)" HorizontalAlignment="Left" Click="OnMsiMotherboardTestClick" />
                             </StackPanel>
                         </Border>
@@ -338,6 +345,19 @@
                                     <Button Grid.Column="1" Content="Durchsuchen…" Click="OnAsRockSmbusModuleBrowseClick" />
                                 </Grid>
                                 <Button x:Name="AsRockSmbusTestButton" Content="ASRock-SMBus-Test (alle Zonen magenta) — mit Risikohinweis" HorizontalAlignment="Left" Click="OnAsRockSmbusTestClick" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- ENE-RGB-Arbeitsspeicher (AMD-Chipsatz-SMBus) -->
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <CheckBox x:Name="EneDramEnabledCheck" Content="RGB-Arbeitsspeicher (ENE-Controller, z. B. G.Skill Trident Z RGB/Neo) am AMD-Chipsatz-SMBus" FontWeight="SemiBold" />
+                                <TextBlock Text="Steuert die RAM-Beleuchtung direkt über den Chipsatz-SMBus, ohne OpenRGB, PawnIO oder Hersteller-Software. Den nötigen Port-Treiber bringt AetherRGB schon mit (derselbe wie für die Kühlung). Protokoll aus OpenRGB portiert und an einem MSI B550 Gaming Plus mit G.Skill Trident Z Neo gegen echte Hardware geprüft. Derzeit nur AMD-Boards. Es werden keine SPD-Daten der Riegel verändert."
+                                           Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,6" />
+                                <CheckBox x:Name="EneDramSplitCheck" Content="Riegel einzeln ansteuern (gemeinsame SMBus-Adresse auftrennen, gilt bis zum nächsten Kaltstart)" Margin="0,0,0,6" />
+                                <TextBlock Text="Läuft MSI Center mit, in Mystic Light den Arbeitsspeicher aus dem Sync nehmen, sonst überschreiben sich beide Programme gegenseitig."
+                                           Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                                <Button x:Name="EneDramTestButton" Content="Arbeitsspeicher-Test (jeder Riegel eine eigene Farbe)" HorizontalAlignment="Left" Click="OnEneDramTestClick" />
                             </StackPanel>
                         </Border>
 
