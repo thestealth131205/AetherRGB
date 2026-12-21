@@ -52,6 +52,9 @@ public sealed class EneDramDeviceProvider : IDeviceProvider, IProviderLog
         public required string Name { get; init; }
         public byte[] Colors = Array.Empty<byte>();
         public volatile bool Dirty;
+        /// <summary>Hat schon eine Farbe vom Effekt bekommen — erst dann übernimmt AetherRGB den Riegel.</summary>
+        public volatile bool Claimed;
+        public bool DirectOn;
         public long LastSent;
     }
 
@@ -126,9 +129,17 @@ public sealed class EneDramDeviceProvider : IDeviceProvider, IProviderLog
         var slots = Enumerable.Range(0, 8).Where(s => bus.ReadByteData((byte)(SpdBase + s), 0x00) >= 0).ToList();
         Info(LogLevel.Debug, "Belegte DIMM-Slots (SPD): " + (slots.Count == 0 ? "keine gefunden" : string.Join(", ", slots)));
 
+        // Welcher Riegel (DIMM-Slot) auf welcher Adresse sitzt — nur, wo wir es selbst festgelegt haben.
+        // Daraus entsteht die Geräte-ID: Die Adresse taugt dafür nicht, sie hängt davon ab, wer die Riegel
+        // seit dem Kaltstart umadressiert hat (MSI Center: beide auf 0x70 → Trennen ergibt 0x70/0x71;
+        // ohne MSI Center: OpenRGB-Verfahren ab 0x77 ergibt 0x72/0x73). Mit Adress-IDs fielen die Riegel
+        // nach einem Kaltstart aus allen Effekt-Fenstern und blieben im Direct-Modus schwarz.
+        var slotOf = new Dictionary<byte, int>();
+
         // --- OpenRGB: Controller auf 0x77 nacheinander umadressieren ---
+        // Ergänzung: zuerst die laut SPD belegten Slots, dann (wie im Original) alle übrigen.
         int idx = -1;
-        for (int slot = 0; slot < 8; slot++)
+        foreach (int slot in slots.Concat(Enumerable.Range(0, 8).Except(slots)))
         {
             if (bus.ReadByte(DefaultAddress) < 0) break;
             int res;
@@ -141,9 +152,15 @@ public sealed class EneDramDeviceProvider : IDeviceProvider, IProviderLog
 
             if (idx < RamAddresses.Length)
             {
-                Info(LogLevel.Info, $"Slot {slot}: Controller von 0x77 nach 0x{RamAddresses[idx]:X2} umadressiert.");
+                byte target = RamAddresses[idx];
                 EneSmbusController.RegisterWrite(bus, DefaultAddress, EneSmbusController.RegSlotIndex, (byte)slot);
-                EneSmbusController.RegisterWrite(bus, DefaultAddress, EneSmbusController.RegI2CAddress, (byte)(RamAddresses[idx] << 1));
+                EneSmbusController.RegisterWrite(bus, DefaultAddress, EneSmbusController.RegI2CAddress, (byte)(target << 1));
+                Thread.Sleep(5);
+                if (EneSmbusController.Test(bus, target))
+                {
+                    slotOf[target] = slot;
+                    Info(LogLevel.Info, $"Slot {slot}: Controller von 0x77 nach 0x{target:X2} umadressiert.");
+                }
             }
         }
 
@@ -170,6 +187,7 @@ public sealed class EneDramDeviceProvider : IDeviceProvider, IProviderLog
                     if (EneSmbusController.Test(bus, free.Value))
                     {
                         Info(LogLevel.Info, $"Slot {slot}: von 0x{shared:X2} nach 0x{free.Value:X2} verlegt.");
+                        slotOf[free.Value] = slot;
                         found.Add(free.Value);
                         // Lag nur dieser eine Riegel auf "shared", ist die Adresse jetzt leer.
                         if (!EneSmbusController.Test(bus, shared)) found.Remove(shared);
@@ -179,8 +197,16 @@ public sealed class EneDramDeviceProvider : IDeviceProvider, IProviderLog
             found = RamAddresses.Where(a => EneSmbusController.Test(bus, a)).ToList();
         }
 
+        // Adressen, die schon vorher belegt waren (oder nach dem Trennen übrig blieben): die noch nicht
+        // zugeordneten Slots in Adress-Reihenfolge verteilen — beide Umadressier-Verfahren vergeben in
+        // aufsteigender Slot-Reihenfolge. Passt die Anzahl nicht, bleibt die Adresse als ID.
+        var unknownAddrs = found.Where(a => !slotOf.ContainsKey(a)).ToList();
+        var freeSlots = slots.Where(s => !slotOf.ContainsValue(s)).ToList();
+        if (unknownAddrs.Count > 0 && unknownAddrs.Count == freeSlots.Count)
+            for (int i = 0; i < unknownAddrs.Count; i++) slotOf[unknownAddrs[i]] = freeSlots[i];
+
         int n = 0;
-        foreach (var addr in found)
+        foreach (var addr in found.OrderBy(a => slotOf.TryGetValue(a, out var s) ? s : 100 + Array.IndexOf(RamAddresses, a)))
         {
             var ctrl = EneSmbusController.Open(bus, addr, out var name);
             if (ctrl is null)
@@ -189,16 +215,18 @@ public sealed class EneDramDeviceProvider : IDeviceProvider, IProviderLog
                 continue;
             }
             n++;
-            if (!ctrl.SetDirect(true))
-                Info(LogLevel.Warning, $"0x{addr:X2}: Direct-Modus ließ sich nicht setzen.");
+            bool hasSlot = slotOf.TryGetValue(addr, out int slot);
+            // Direct-Modus erst mit der ersten Farbe vom Effekt (SendLoop) — ein Riegel, der in keinem
+            // Effekt-Fenster liegt, zeigt so weiter seinen eigenen Effekt statt dunkel zu bleiben.
             _sticks.Add(new Stick
             {
                 Controller = ctrl,
-                Id = $"{ProviderId}:{addr:X2}",
-                Name = $"Arbeitsspeicher {n} (ENE {name}, 0x{addr:X2})",
+                Id = hasSlot ? $"{ProviderId}:slot{slot}" : $"{ProviderId}:{addr:X2}",
+                Name = hasSlot ? $"Arbeitsspeicher DIMM-Slot {slot + 1} (ENE {name})" : $"Arbeitsspeicher {n} (ENE {name}, 0x{addr:X2})",
                 Colors = new byte[ctrl.LedCount * 3]
             });
-            Info(LogLevel.Info, $"Arbeitsspeicher {n}: ENE '{name}' auf 0x{addr:X2}, {ctrl.LedCount} LEDs, Farbregister 0x{ctrl.DirectRegister:X4}.");
+            Info(LogLevel.Info, $"Arbeitsspeicher {n}: ENE '{name}' auf 0x{addr:X2}" + (hasSlot ? $" (Slot {slot})" : " (Slot unbekannt)") +
+                                $", {ctrl.LedCount} LEDs, Farbregister 0x{ctrl.DirectRegister:X4}, ID {_sticks[^1].Id}.");
         }
     }
 
@@ -252,8 +280,9 @@ public sealed class EneDramDeviceProvider : IDeviceProvider, IProviderLog
     {
         lock (stick)
         {
-            if (stick.Colors.AsSpan().SequenceEqual(rgb)) return;
+            if (stick.Claimed && stick.Colors.AsSpan().SequenceEqual(rgb)) return;
             stick.Colors = rgb;
+            stick.Claimed = true;
             stick.Dirty = true;
         }
         _wake.Set();
@@ -281,7 +310,7 @@ public sealed class EneDramDeviceProvider : IDeviceProvider, IProviderLog
 
             foreach (var s in _sticks)
             {
-                if (!(s.Dirty || refresh)) continue;
+                if (!s.Claimed || !(s.Dirty || refresh)) continue;
                 long due = s.LastSent + minInterval - now;
                 if (!refresh && due > 0) { wait = (int)Math.Min(wait, due); continue; }
 
@@ -291,8 +320,13 @@ public sealed class EneDramDeviceProvider : IDeviceProvider, IProviderLog
                 {
                     using (bus.Lock(200))
                     {
-                        if (refresh) s.Controller.SetDirect(true);
+                        // Farben vor dem Umschalten schreiben, damit der Riegel nicht kurz schwarz blitzt.
                         if (!s.Controller.SetAllColorsDirect(colors)) errors++;
+                        if (refresh || !s.DirectOn)
+                        {
+                            if (s.Controller.SetDirect(true)) s.DirectOn = true;
+                            else errors++;
+                        }
                     }
                 }
                 catch (TimeoutException) { s.Dirty = true; errors++; }
@@ -338,7 +372,7 @@ public sealed class EneDramDeviceProvider : IDeviceProvider, IProviderLog
             try
             {
                 using (_bus.Lock(500))
-                    foreach (var s in _sticks) s.Controller.SetDirect(false);
+                    foreach (var s in _sticks.Where(s => s.Claimed)) s.Controller.SetDirect(false);
             }
             catch { /* best effort */ }
         }
