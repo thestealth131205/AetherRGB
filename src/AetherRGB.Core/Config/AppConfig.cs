@@ -3,9 +3,11 @@ using System.Text.Json.Serialization;
 
 namespace AetherRGB.Core.Config;
 
+/// <summary>OpenRGB-SDK-Server als Fallback für noch nicht nativ portierte Geräte — standardmäßig aus,
+/// AetherRGB läuft eigenständig. Wird von „Geräte suchen“ nicht automatisch eingeschaltet.</summary>
 public sealed class OpenRgbConfig
 {
-    public bool Enabled { get; set; } = true;
+    public bool Enabled { get; set; }
     public string Host { get; set; } = "127.0.0.1";
     public int Port { get; set; } = 6742;
 }
@@ -16,9 +18,10 @@ public sealed class WledInstanceConfig
     public required string Host { get; set; }
 }
 
+/// <summary>Standardmäßig an; ohne Token wird trotzdem kein Provider aufgebaut.</summary>
 public sealed class HomeAssistantConfig
 {
-    public bool Enabled { get; set; } = false;
+    public bool Enabled { get; set; } = true;
     public string BaseUrl { get; set; } = "http://homeassistant.local:8123";
     public string LongLivedToken { get; set; } = "";
 
@@ -73,8 +76,8 @@ public sealed class ScreenSyncConfig
 /// <summary>Sensor-Panel auf einem Zweitdisplay (z. B. 5"-USB-Display mit 1024 × 600), Werte aus Windows, NVIDIA und AIDA64.</summary>
 public sealed class SensorPanelConfig
 {
-    /// <summary>Panel als randloses Vollbild auf dem Zweitdisplay zeigen.</summary>
-    public bool DisplayEnabled { get; set; }
+    /// <summary>Panel als randloses Vollbild auf dem Zweitdisplay zeigen. Standardmäßig an.</summary>
+    public bool DisplayEnabled { get; set; } = true;
 
     /// <summary>Gerätename des Monitors (z. B. <c>\\.\DISPLAY3</c>), leer = automatisch: ein Monitor, der nicht der
     /// Hauptmonitor ist, bevorzugt mit genau der Panel-Auflösung.</summary>
@@ -126,7 +129,9 @@ public enum MsiBackend
 public sealed class MsiMysticLightConfig
 {
     [JsonConverter(typeof(JsonStringEnumConverter))]
-    public MsiBackend Backend { get; set; } = MsiBackend.Ask;
+    /// <summary>Standard <see cref="MsiBackend.Off"/>: MSI-Mainboards laufen direkt über
+    /// <see cref="MsiMotherboardConfig"/>, das SDK bleibt nur als Option.</summary>
+    public MsiBackend Backend { get; set; } = MsiBackend.Off;
 
     /// <summary>Optionaler Pfad zur MysticLight_SDK(_x64).dll. Leer = im Programmordner und in
     /// %APPDATA%\AetherRGB suchen. Die DLL wird nicht mitgeliefert (MSI-Lizenz).</summary>
@@ -191,11 +196,12 @@ public sealed class RedragonConfig
 /// <summary>Nollie-ARGB-Hub (auch als "Nobbie"/"Prism8" verkauft, 1/8/16/28/32-Kanal-Varianten) per
 /// eigenem USB/HID-Protokoll, ohne OpenRGB. Anders als bei <see cref="RedragonConfig"/> ist das
 /// Protokoll hier kein Rateversuch, sondern 1:1 aus dem quelloffenen, verifizierten OpenRGB-Treiber
-/// übernommen (siehe <see cref="AetherRGB.Providers.Nollie.NollieDevices"/>) — deshalb standardmäßig
-/// aktiv, ganz ohne manuelle Vendor-/Produkt-ID-Eingabe.</summary>
+/// übernommen (siehe <see cref="AetherRGB.Providers.Nollie.NollieDevices"/>) — ganz ohne manuelle
+/// Vendor-/Produkt-ID-Eingabe. Wie alle Geräteklassen standardmäßig aus, „Geräte suchen“ schaltet sie ein,
+/// sobald ein Hub gefunden wird.</summary>
 public sealed class NollieConfig
 {
-    public bool Enabled { get; set; } = true;
+    public bool Enabled { get; set; }
 
     /// <summary>0 = die vom erkannten Modell gemeldete Standard-LED-Zahl je Kanal verwenden (z. B. 126
     /// beim Nollie 8CH, passend zur Herstellerangabe "126 LED/Port").</summary>
@@ -208,53 +214,57 @@ public sealed class NollieConfig
 
 /// <summary>Arctic-4-Kanal-RGB-Controller (CH341-USB-Seriell-Adapter), ohne OpenRGB. Protokoll ist
 /// 1:1 aus dem quelloffenen, verifizierten OpenRGB-Treiber übernommen (siehe
-/// <see cref="AetherRGB.Providers.Arctic.ArcticProtocol"/>) — deshalb standardmäßig aktiv.</summary>
+/// <see cref="AetherRGB.Providers.Arctic.ArcticProtocol"/>). Standardmäßig aus, „Geräte suchen“
+/// schaltet ihn ein, sobald ein passendes Gerät gefunden wird.</summary>
 public sealed class ArcticConfig
 {
-    public bool Enabled { get; set; } = true;
+    public bool Enabled { get; set; }
 }
 
 /// <summary>AMD Wraith Prism (Cooler-Master-Kühler), ohne OpenRGB. Protokoll ist 1:1 aus dem
 /// quelloffenen, verifizierten OpenRGB-Treiber übernommen (siehe
-/// <see cref="AetherRGB.Providers.AmdWraithPrism.WraithPrismProtocol"/>) — deshalb standardmäßig aktiv.</summary>
+/// <see cref="AetherRGB.Providers.AmdWraithPrism.WraithPrismProtocol"/>). Standardmäßig aus, „Geräte suchen“
+/// schaltet ihn ein, sobald ein passendes Gerät gefunden wird.</summary>
 public sealed class AmdWraithPrismConfig
 {
-    public bool Enabled { get; set; } = true;
+    public bool Enabled { get; set; }
 }
 
 /// <summary>MSI-Gaming-Monitor (Rückseiten-RGB), ohne OpenRGB. Protokoll inkl. Versions-→Layout-
 /// Tabelle 1:1 aus dem quelloffenen OpenRGB-Treiber übernommen (siehe
-/// <see cref="AetherRGB.Providers.MsiMonitor.MsiMonitorProtocol"/>) — standardmäßig aktiv, auch wenn
-/// laut Originaltreiber nur Layout-Version 34 (MPG 322URX) tatsächlich hardwareverifiziert ist.</summary>
+/// <see cref="AetherRGB.Providers.MsiMonitor.MsiMonitorProtocol"/>) — standardmäßig aus wie alle
+/// Geräteklassen („Geräte suchen“ schaltet ihn bei Fund ein), laut Originaltreiber nur Layout-Version 34 (MPG 322URX) tatsächlich hardwareverifiziert ist.</summary>
 public sealed class MsiMonitorConfig
 {
-    public bool Enabled { get; set; } = true;
+    public bool Enabled { get; set; }
 }
 
 /// <summary>Ältere ASUS-Peripherie ohne Mystic-Light/Aura-Sync (Strix-Claw-Maus, Sagaris-GK1100-,
 /// Cerberus-Mech-Tastatur), ohne OpenRGB. Protokolle 1:1 aus dem quelloffenen OpenRGB-Treiber
-/// übernommen (siehe <see cref="AetherRGB.Providers.AsusLegacyUsb.AsusLegacyUsbDeviceProvider"/>) —
-/// deshalb standardmäßig aktiv.</summary>
+/// übernommen (siehe <see cref="AetherRGB.Providers.AsusLegacyUsb.AsusLegacyUsbDeviceProvider"/>).
+/// Standardmäßig aus, „Geräte suchen“ schaltet ihn bei Fund ein.</summary>
 public sealed class AsusLegacyUsbConfig
 {
-    public bool Enabled { get; set; } = true;
+    public bool Enabled { get; set; }
 }
 
 /// <summary>ASUS Aura Core (Tastatur oder GA15DH-Notebook-LED-Leiste), ohne OpenRGB. Protokoll 1:1
 /// aus dem quelloffenen, verifizierten OpenRGB-Treiber übernommen (siehe
-/// <see cref="AetherRGB.Providers.AsusAuraCore.AuraCoreProtocol"/>) — deshalb standardmäßig aktiv.</summary>
+/// <see cref="AetherRGB.Providers.AsusAuraCore.AuraCoreProtocol"/>). Standardmäßig aus, „Geräte suchen“
+/// schaltet ihn ein, sobald ein passendes Gerät gefunden wird.</summary>
 public sealed class AsusAuraCoreConfig
 {
-    public bool Enabled { get; set; } = true;
+    public bool Enabled { get; set; }
 }
 
 /// <summary>ASUS-Aura-Mainboard-ARGB-Header bzw. eigenständige Addressable-/Terminal-USB-Controller,
 /// ohne OpenRGB — der "echte" ASUS-Aura-Mainboard-Fall aus CLAUDE.md. Protokoll 1:1 aus dem
 /// quelloffenen, verifizierten OpenRGB-Treiber übernommen (siehe
-/// <see cref="AetherRGB.Providers.AsusAuraUsb.AuraUsbProtocol"/>) — standardmäßig aktiv.</summary>
+/// <see cref="AetherRGB.Providers.AsusAuraUsb.AuraUsbProtocol"/>) — standardmäßig aus, „Geräte suchen“
+/// schaltet ihn bei Fund ein.</summary>
 public sealed class AsusAuraUsbConfig
 {
-    public bool Enabled { get; set; } = true;
+    public bool Enabled { get; set; }
 
     /// <summary>LEDs pro Addressable-RGB-Header — das Gerät meldet diese Zahl nicht selbst, nur der
     /// Nutzer weiß, wie viele LEDs am Strip angeschlossen sind.</summary>
@@ -263,20 +273,20 @@ public sealed class AsusAuraUsbConfig
 
 /// <summary>ASRock-Polychrome-USB-Mainboard per eigenem USB/HID-Protokoll, ohne OpenRGB. Wie beim
 /// Nollie-Hub ist das Protokoll kein Rateversuch, sondern 1:1 aus dem quelloffenen, verifizierten
-/// OpenRGB-Treiber übernommen — deshalb standardmäßig aktiv, ganz ohne manuelle Eingabe.</summary>
+/// OpenRGB-Treiber übernommen. Standardmäßig aus, „Geräte suchen“ schaltet ihn bei Fund ein.</summary>
 public sealed class AsRockPolychromeConfig
 {
-    public bool Enabled { get; set; } = true;
+    public bool Enabled { get; set; }
 }
 
 /// <summary>MSI-Mystic-Light-Mainboard, 112-Byte-Feature-Report-Generation, ohne OpenRGB. Protokoll
 /// 1:1 aus dem quelloffenen OpenRGB-Treiber übernommen (siehe
-/// <see cref="AetherRGB.Providers.MsiMotherboard.MsiMotherboard112Protocol"/>) — standardmäßig aktiv,
-/// wie die anderen verifizierten (nicht geratenen) Hersteller-Protokolle. Tritt neben, nicht statt,
+/// <see cref="AetherRGB.Providers.MsiMotherboard.MsiMotherboard112Protocol"/>) — standardmäßig aus,
+/// „Geräte suchen“ schaltet ihn bei Fund ein. Tritt neben, nicht statt,
 /// den älteren Rateversuch in <see cref="MsiMysticLightConfig"/>.</summary>
 public sealed class MsiMotherboardConfig
 {
-    public bool Enabled { get; set; } = true;
+    public bool Enabled { get; set; }
 
     /// <summary>LED-Anzahl an JRAINBOW1/JRAINBOW2 (185-Byte-Boards wie das B550 Gaming Plus).
     /// 0 = den im Board gespeicherten Wert verwenden.</summary>
@@ -310,10 +320,11 @@ public sealed class AsRockSmbusConfig
 /// <summary>RGB-Arbeitsspeicher mit ENE-Controller (z. B. G.Skill Trident Z RGB/Neo) direkt am AMD-
 /// Chipsatz-SMBus, ohne OpenRGB/PawnIO/Hersteller-Software (Port-Treiber kommt aus der ohnehin
 /// mitgelieferten LibreHardwareMonitorLib). Protokoll aus OpenRGB portiert und am MSI B550 Gaming Plus
-/// gegen echte Hardware geprüft. Standardmäßig aus, weil SMBus auch RAM-SPD und Sensoren trägt.</summary>
+/// gegen echte Hardware geprüft. Als einzige Geräteklasse schon beim ersten Start an (auf Wunsch des
+/// Nutzers); der Zugriff bleibt auf AMD-SMBus (PIIX4) beschränkt und verändert keine SPD-Daten.</summary>
 public sealed class EneDramConfig
 {
-    public bool Enabled { get; set; }
+    public bool Enabled { get; set; } = true;
 
     /// <summary>Riegel, die sich eine SMBus-Adresse teilen (MSI Center legt z. B. alle auf 0x70), auf
     /// eigene Adressen verteilen, damit jeder einzeln steuerbar ist. Flüchtig bis zum Kaltstart.</summary>
@@ -444,7 +455,13 @@ public sealed class AppConfig
     /// <summary>Stand der Konfigurationsdatei für einmalige Umstellungen beim Laden. Fehlt in Dateien bis
     /// 0.3.5 (= 0); neue Konfigurationen und gespeicherte Dateien tragen <see cref="CurrentConfigVersion"/>.</summary>
     public int ConfigVersion { get; set; }
-    public const int CurrentConfigVersion = 2;
+    public const int CurrentConfigVersion = 3;
+
+    /// <summary>Nur zur Laufzeit: Provider-IDs, die beim Umstellen auf Version 3 abgeschaltet wurden, weil
+    /// sie bis dahin nur durch den alten Standard „an“ waren. Die App prüft beim nächsten Start einmal, ob
+    /// dazu wirklich Geräte da sind, und schaltet nur diese wieder ein.</summary>
+    [JsonIgnore]
+    public List<string> RecheckProviderIds { get; } = new();
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -478,6 +495,10 @@ public sealed class AppConfig
                         loaded.ScreenSync.MaxFps = 15;
                     loaded.ScreenSync.SaturationPercent = Math.Clamp(loaded.ScreenSync.SaturationPercent,
                         ScreenSyncConfig.MinSaturationPercent, ScreenSyncConfig.MaxSaturationPercent);
+                    // 0.3.42: Geräteklassen sind nicht mehr pauschal an, sondern nur, wenn „Geräte suchen“ etwas
+                    // gefunden hat. Bisher eingeschaltete vorerst aus — der nächste Start prüft sie einmal.
+                    if (loaded.ConfigVersion < 3)
+                        loaded.MigrateToDetectedProviders();
                     loaded.ConfigVersion = CurrentConfigVersion;
                     return loaded;
                 }
@@ -489,6 +510,27 @@ public sealed class AppConfig
             // Die "Reparieren"-Funktion (RepairService) überschreibt die Datei danach mit einer gültigen Version.
         }
         return new AppConfig { ConfigVersion = CurrentConfigVersion };
+    }
+
+    private void MigrateToDetectedProviders()
+    {
+        if (MsiMysticLight.Backend == MsiBackend.Ask) MsiMysticLight.Backend = MsiBackend.Off;
+        void Recheck(string providerId, bool enabled, Action disable)
+        {
+            if (!enabled) return;
+            disable();
+            RecheckProviderIds.Add(providerId);
+        }
+        Recheck("openrgb", OpenRgb.Enabled, () => OpenRgb.Enabled = false);
+        Recheck("nollie", Nollie.Enabled, () => Nollie.Enabled = false);
+        Recheck("asrock-polychrome", AsRockPolychrome.Enabled, () => AsRockPolychrome.Enabled = false);
+        Recheck("arctic", Arctic.Enabled, () => Arctic.Enabled = false);
+        Recheck("amdwraithprism", AmdWraithPrism.Enabled, () => AmdWraithPrism.Enabled = false);
+        Recheck("msimonitor", MsiMonitor.Enabled, () => MsiMonitor.Enabled = false);
+        Recheck("asuslegacyusb", AsusLegacyUsb.Enabled, () => AsusLegacyUsb.Enabled = false);
+        Recheck("asusauracore", AsusAuraCore.Enabled, () => AsusAuraCore.Enabled = false);
+        Recheck("asusauraUsb", AsusAuraUsb.Enabled, () => AsusAuraUsb.Enabled = false);
+        Recheck("msimotherboard", MsiMotherboard.Enabled, () => MsiMotherboard.Enabled = false);
     }
 
     public void Save(string? path = null)

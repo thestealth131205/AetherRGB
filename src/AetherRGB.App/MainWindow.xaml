@@ -77,7 +77,8 @@
                 </StackPanel>
 
                 <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,16">
-                    <Button x:Name="ConnectButton" Content="Geräte neu suchen" Style="{StaticResource PrimaryButton}" Margin="0,0,10,0" Click="OnConnectClick" />
+                    <Button x:Name="ConnectButton" Content="Geräte suchen" Style="{StaticResource PrimaryButton}" Margin="0,0,10,0" Click="OnConnectClick"
+                            ToolTip="Prüft auch die abgeschalteten Geräteklassen (USB-Mainboards, Hubs, Kühler, Monitore, RGB-RAM …) und schaltet die ein, zu denen ein Gerät gefunden wird. Beim normalen Start werden nur die eingeschalteten verbunden." />
                 </StackPanel>
 
                 <Border Grid.Row="2" Style="{StaticResource Card}" Padding="0">
@@ -152,7 +153,7 @@
                                 <RadioButton x:Name="MsiBackendHid" GroupName="MsiBackend" Foreground="{StaticResource BrushText}" Margin="0,3"
                                              Content="Eigene Variante: direkt per USB/HID (experimentell, ohne MSI Center)" Checked="OnMsiBackendChanged" />
                                 <RadioButton x:Name="MsiBackendOff" GroupName="MsiBackend" Foreground="{StaticResource BrushText}" Margin="0,3"
-                                             Content="Nicht direkt steuern (z. B. über OpenRGB)" Checked="OnMsiBackendChanged" />
+                                             Content="Aus (Standard) — MSI-Mainboards laufen direkt über „MSI Mystic-Light-Mainboard per USB-HID“, kein MSI Center nötig" Checked="OnMsiBackendChanged" />
 
                                 <!-- SDK -->
                                 <StackPanel x:Name="MsiSdkPanel" Margin="0,12,0,0">
@@ -221,7 +222,7 @@
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
                                 <CheckBox x:Name="NollieEnabledCheck" Content="Nollie-ARGB-Hub (Lüfter/ARGB per USB-Pinheader, auch als „Nobbie“/„Prism8“ verkauft)" FontWeight="SemiBold" />
-                                <TextBlock Text="Erkennt USB-ARGB-Controller mit 1 bis 32 Kanälen automatisch (z. B. 8-Kanal-Hubs mit 126 LEDs/Port) — ohne OpenRGB nötig, kein manuelles Eintragen von Vendor-/Produkt-ID. Ein angeschlossener Hub taucht beim nächsten „Geräte suchen“ von selbst auf; läuft die App bereits, wird das auch automatisch alle paar Sekunden erneut geprüft."
+                                <TextBlock Text="Erkennt USB-ARGB-Controller mit 1 bis 32 Kanälen automatisch (z. B. 8-Kanal-Hubs mit 126 LEDs/Port) — ohne OpenRGB nötig, kein manuelles Eintragen von Vendor-/Produkt-ID. Ein angeschlossener Hub wird beim Klick auf „Geräte suchen“ gefunden und dieser Haken dabei automatisch gesetzt; ist er gesetzt, verbindet AetherRGB einen später eingesteckten Hub auch von selbst."
                                            Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,10" />
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                                     <TextBlock Text="LEDs pro Kanal (leer = Herstellerangabe des erkannten Modells):" VerticalAlignment="Center" Margin="0,0,8,0" />

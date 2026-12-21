@@ -199,6 +199,14 @@ public partial class MainWindow : Window
                     }
                 }
                 if (msiChanged) await RebuildProvidersAndReconnectAsync();
+                // Nach dem Update auf Konfig-Version 3: die bisher pauschal eingeschalteten Geräteklassen
+                // einmal prüfen und nur die mit echten Geräten wieder einschalten.
+                else if (_config.RecheckProviderIds.Count > 0)
+                {
+                    var recheck = _config.RecheckProviderIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    _config.RecheckProviderIds.Clear();
+                    await DetectAndConnectAsync(d => recheck.Contains(d.ProviderId), saveAlways: true);
+                }
                 else await ConnectAndRefreshAsync();
             }
             catch (Exception ex) { Log("Fehler beim Verbinden/Suchen von Geräten: " + ExceptionText.Describe(ex), LogLevel.Error); }
@@ -575,7 +583,124 @@ public partial class MainWindow : Window
         EffectsPanel.SetDevices(devices);
     }
 
-    private async void OnConnectClick(object sender, RoutedEventArgs e) => await ConnectAndRefreshAsync();
+    /// <summary>„Geräte suchen“: prüft zusätzlich alle abgeschalteten Geräteklassen, die sich gefahrlos selbst
+    /// erkennen lassen, schaltet die mit gefundenen Geräten ein und verbindet dann alle aktiven Provider.</summary>
+    private async void OnConnectClick(object sender, RoutedEventArgs e) => await DetectAndConnectAsync(d => d.AutoDetect);
+
+    // ===================== Geräteerkennung =====================
+
+    /// <summary>Geräteklasse, die AetherRGB beim Klick auf „Geräte suchen“ auch im abgeschalteten Zustand prüfen
+    /// kann. <see cref="AutoDetect"/> = false: nur beim einmaligen Nachprüfen nach dem Update (OpenRGB — soll nicht
+    /// nebenbei eingeschaltet werden, nur weil zufällig ein Server läuft).</summary>
+    private sealed record DetectableProvider(string ProviderId, string Name, bool AutoDetect,
+        Func<bool> IsEnabled, Action Enable, Func<IDeviceProvider> Create);
+
+    /// <summary>Bewusst NICHT dabei: ASRock-SMBus (Risiko + Modul/Bestätigung nötig), FanBus (COM-Port muss
+    /// angegeben werden), MSI SDK und der alte MSI-HID-Rateversuch, Home Assistant und WLED (brauchen Adresse/Token).</summary>
+    private IReadOnlyList<DetectableProvider> DetectableProviders() => new DetectableProvider[]
+    {
+        new("enedram", "RGB-Arbeitsspeicher (ENE)", true, () => _config.EneDram.Enabled, () => _config.EneDram.Enabled = true, CreateEneDramProvider),
+        new("msimotherboard", "MSI-Mainboard (USB-HID)", true, () => _config.MsiMotherboard.Enabled, () => _config.MsiMotherboard.Enabled = true, CreateMsiMotherboardProvider),
+        new("asrock-polychrome", "ASRock Polychrome USB", true, () => _config.AsRockPolychrome.Enabled, () => _config.AsRockPolychrome.Enabled = true, () => new PolychromeDeviceProvider()),
+        new("asusauraUsb", "ASUS Aura USB", true, () => _config.AsusAuraUsb.Enabled, () => _config.AsusAuraUsb.Enabled = true,
+            () => new AuraUsbDeviceProvider { AddressableLedCountOverride = _config.AsusAuraUsb.AddressableLedCountOverride }),
+        new("asusauracore", "ASUS Aura Core", true, () => _config.AsusAuraCore.Enabled, () => _config.AsusAuraCore.Enabled = true, () => new AuraCoreDeviceProvider()),
+        new("asuslegacyusb", "ASUS Legacy USB", true, () => _config.AsusLegacyUsb.Enabled, () => _config.AsusLegacyUsb.Enabled = true, () => new AsusLegacyUsbDeviceProvider()),
+        new("nollie", "Nollie-ARGB-Hub", true, () => _config.Nollie.Enabled, () => _config.Nollie.Enabled = true,
+            () => new NollieDeviceProvider { LedsPerChannelOverride = _config.Nollie.LedsPerChannelOverride, TargetFps = _config.Nollie.TargetFps }),
+        new("arctic", "Arctic RGB Controller", true, () => _config.Arctic.Enabled, () => _config.Arctic.Enabled = true, () => new ArcticDeviceProvider()),
+        new("amdwraithprism", "AMD Wraith Prism", true, () => _config.AmdWraithPrism.Enabled, () => _config.AmdWraithPrism.Enabled = true, () => new WraithPrismDeviceProvider()),
+        new("msimonitor", "MSI-Monitor", true, () => _config.MsiMonitor.Enabled, () => _config.MsiMonitor.Enabled = true, () => new MsiMonitorDeviceProvider()),
+        new("redragon", "Redragon-Maus", true, () => _config.Redragon.Enabled, () => _config.Redragon.Enabled = true,
+            () => new RedragonDeviceProvider
+            {
+                LedCountOverride = _config.Redragon.LedCountOverride,
+                VendorIdOverride = _config.Redragon.VendorIdOverride,
+                ProductIdOverride = _config.Redragon.ProductIdOverride
+            }),
+        new("zuoyax51", "Zuoya-X51-Tastatur", true, () => _config.ZuoyaX51.Enabled, () => _config.ZuoyaX51.Enabled = true,
+            () => new ZuoyaX51DeviceProvider(_zuoyaStore) { MaxFps = _config.ZuoyaX51.MaxFps }),
+        new("openrgb", "OpenRGB-Server", false, () => _config.OpenRgb.Enabled, () => _config.OpenRgb.Enabled = true,
+            () => new OpenRgbDeviceProvider(_config.OpenRgb.Host, _config.OpenRgb.Port)),
+    };
+
+    /// <summary>Prüft die abgeschalteten Geräteklassen aus <paramref name="filter"/> mit eigenen, kurzlebigen
+    /// Provider-Instanzen (die laufenden bleiben unberührt), schaltet die mit gefundenen Geräten ein und
+    /// verbindet danach alle aktiven Provider.</summary>
+    private async Task DetectAndConnectAsync(Func<DetectableProvider, bool> filter, bool saveAlways = false)
+    {
+        if (_refreshing)
+        {
+            Log("Gerätesuche läuft bereits — bitte warten.");
+            return;
+        }
+
+        var found = new List<string>();
+        _refreshing = true;
+        try
+        {
+            var candidates = DetectableProviders().Where(d => filter(d) && !d.IsEnabled()).ToList();
+            if (candidates.Count > 0)
+            {
+                StatusText.Text = "Prüfe, welche Geräte angeschlossen sind …";
+                SidebarStatusText.Text = "Suche Geräte …";
+                Log($"Prüfe {candidates.Count} abgeschaltete Geräteklasse(n): {string.Join(", ", candidates.Select(c => c.Name))}", LogLevel.Debug);
+                foreach (var candidate in candidates)
+                {
+                    if (await ProbeAsync(candidate))
+                    {
+                        candidate.Enable();
+                        found.Add(candidate.Name);
+                    }
+                }
+            }
+        }
+        finally { _refreshing = false; }
+
+        if (found.Count > 0 || saveAlways)
+        {
+            _config.Save();
+            LoadSettingsIntoUi();
+        }
+        if (found.Count > 0)
+        {
+            Log("Neu gefunden und eingeschaltet: " + string.Join(", ", found));
+            await RebuildProvidersAndReconnectAsync();
+        }
+        else await ConnectAndRefreshAsync();
+    }
+
+    /// <summary>True, wenn ein frischer Provider dieser Klasse verbindet und mindestens ein Gerät meldet.</summary>
+    private async Task<bool> ProbeAsync(DetectableProvider candidate)
+    {
+        IDeviceProvider? provider = null;
+        try
+        {
+            provider = candidate.Create();
+            // Meldungen der Probe nur als Debug — „nicht gefunden“ ist hier der Normalfall, keine Warnung.
+            if (provider is IProviderLog providerLog)
+                providerLog.Log += (_, msg) => Log($"[{candidate.ProviderId}/suche] {msg}", LogLevel.Debug);
+
+            var probe = provider;
+            await Task.Run(() => probe.ConnectAsync()).WaitAsync(TimeSpan.FromSeconds(20));
+            if (!provider.IsConnected) return false;
+            var devices = await Task.Run(() => probe.GetDevicesAsync()).WaitAsync(TimeSpan.FromSeconds(10));
+            return devices.Count > 0;
+        }
+        catch (Exception ex)
+        {
+            Log($"[{candidate.ProviderId}/suche] {ExceptionText.Describe(ex)}", LogLevel.Debug);
+            return false;
+        }
+        finally
+        {
+            if (provider is not null)
+            {
+                try { await provider.DisposeAsync(); }
+                catch (Exception ex) { Log($"[{candidate.ProviderId}/suche] Freigeben: {ExceptionText.Describe(ex)}", LogLevel.Debug); }
+            }
+        }
+    }
 
     // ===================== Einstellungen =====================
 
