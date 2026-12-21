@@ -37,6 +37,17 @@
                         <Button Content="Rückgängig" Margin="0,0,8,0" Click="OnUndoClick" />
                         <Button Content="Leeren" Click="OnClearClick" />
                     </StackPanel>
+
+                    <TextBlock Text="Hintergrundvorlage zum Nachzeichnen" Style="{StaticResource MutedText}" Margin="0,16,0,6" />
+                    <ComboBox x:Name="BackgroundTemplateCombo" SelectedIndex="0" SelectionChanged="OnBackgroundTemplateChanged">
+                        <ComboBoxItem Content="Kein" />
+                        <ComboBoxItem Content="Lüfter (nur Außenring)" />
+                        <ComboBoxItem Content="Lüfter (Ring + Speichen)" />
+                        <ComboBoxItem Content="Lüfter (Ring + Blätter)" />
+                        <ComboBoxItem Content="Lüfter (Ring + Nabe + Blätter)" />
+                        <ComboBoxItem Content="LED-Band (waagerecht)" />
+                        <ComboBoxItem Content="LED-Band (senkrecht)" />
+                    </ComboBox>
                 </StackPanel>
 
                 <TextBlock x:Name="CountText" FontWeight="SemiBold" Margin="0,18,0,0" />

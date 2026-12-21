@@ -3,6 +3,8 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using AetherRGB.Core.Devices;
+using AetherRGB.Core.Effects;
 using AetherRGB.Core.Layout;
 
 namespace AetherRGB.App;
@@ -17,6 +19,9 @@ public partial class LedShapeEditorWindow : Window
 
     private readonly List<LedPoint> _customPoints = new();
     private readonly int _reportedCount;
+    private readonly CanvasEffectEngine? _engine;
+    private readonly string? _deviceId;
+    private readonly int _zoneIndex;
     private bool _drawing;
     private bool _initializing = true;
 
@@ -26,6 +31,8 @@ public partial class LedShapeEditorWindow : Window
     private static readonly Brush GridMinor = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
     private static readonly Brush GridMajor = new SolidColorBrush(Color.FromArgb(0x60, 0xFF, 0xFF, 0xFF));
     private static readonly Brush PathBrush = new SolidColorBrush(Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush TemplateBrush = new SolidColorBrush(Color.FromArgb(0x50, 0x7C, 0x5C, 0xFF));
+    private static readonly TimeSpan TapIdentifyDuration = TimeSpan.FromSeconds(3);
 
     /// <summary>Ergebnis nach "Speichern", sonst null.</summary>
     public LedShape? Result { get; private set; }
@@ -34,10 +41,18 @@ public partial class LedShapeEditorWindow : Window
     /// der Nutzer nichts angepasst hat.</summary>
     public string? NewName { get; private set; }
 
-    public LedShapeEditorWindow(string deviceName, int reportedLedCount, LedShape current)
+    /// <summary>Der <paramref name="engine"/>/<paramref name="deviceId"/>/<paramref name="zoneIndex"/>-Satz ist
+    /// optional — ohne ihn (z. B. kein Gerät verbunden) wird einfach nur gezeichnet, ohne echte LEDs
+    /// anzusteuern.</summary>
+    public LedShapeEditorWindow(string deviceName, int reportedLedCount, LedShape current,
+        CanvasEffectEngine? engine = null, string? deviceId = null, int zoneIndex = 0)
     {
         InitializeComponent();
         _reportedCount = reportedLedCount;
+        _engine = engine;
+        _deviceId = deviceId;
+        _zoneIndex = zoneIndex;
+        Closed += (_, _) => StopTapIdentify();
 
         DeviceNameBox.Text = deviceName;
         ReportedCountText.Text = reportedLedCount > 0
@@ -110,6 +125,7 @@ public partial class LedShapeEditorWindow : Window
     private void Redraw()
     {
         MatrixCanvas.Children.Clear();
+        DrawBackgroundTemplate();
         DrawGrid();
 
         bool custom = SelectedKind == LedShapeKind.Custom;
@@ -140,6 +156,107 @@ public partial class LedShapeEditorWindow : Window
         CountText.Text = $"{count} LED(s)" + (_reportedCount > 0 && count != _reportedCount ? $" — Gerät meldet {_reportedCount}" : "");
     }
 
+    /// <summary>Nur zum Nachzeichnen gedachte Hintergrundvorlage für "Frei zeichnen" — Lüfter-Ring oder
+    /// LED-Band-Umriss als Orientierung. Rein optisch, nicht Teil der gespeicherten Form, daher nicht
+    /// klickbar (<c>IsHitTestVisible = false</c>) und bei jedem <see cref="Redraw"/> neu gezeichnet.</summary>
+    private void DrawBackgroundTemplate()
+    {
+        if (SelectedKind != LedShapeKind.Custom || BackgroundTemplateCombo.SelectedIndex <= 0) return;
+
+        double size = N * Cell;
+        double c = size / 2;
+        double outerR = size * 0.47;
+        switch (BackgroundTemplateCombo.SelectedIndex)
+        {
+            case 1: // Lüfter (nur Außenring)
+                AddTemplateEllipse(c, c, outerR);
+                break;
+            case 2: // Lüfter (Ring + Speichen)
+                AddTemplateEllipse(c, c, outerR);
+                AddTemplateEllipse(c, c, size * 0.16);
+                for (int i = 0; i < 4; i++)
+                {
+                    double angle = i * Math.PI / 2;
+                    MatrixCanvas.Children.Add(new Line
+                    {
+                        X1 = c, Y1 = c,
+                        X2 = c + Math.Cos(angle) * outerR, Y2 = c + Math.Sin(angle) * outerR,
+                        Stroke = TemplateBrush, StrokeThickness = 1.5, IsHitTestVisible = false
+                    });
+                }
+                break;
+            case 3: // Lüfter (Ring + Blätter)
+                AddTemplateEllipse(c, c, outerR);
+                AddFanBlades(c, c, size * 0.1, outerR, 7);
+                break;
+            case 4: // Lüfter (Ring + Nabe + Blätter)
+                AddTemplateEllipse(c, c, outerR);
+                AddTemplateEllipse(c, c, size * 0.1);
+                AddFanBlades(c, c, size * 0.1, outerR, 7);
+                break;
+            case 5: // LED-Band (waagerecht)
+            {
+                double h = size * 0.12;
+                var rect = new Rectangle { Width = size, Height = h, Stroke = TemplateBrush, StrokeThickness = 2, Fill = Brushes.Transparent, IsHitTestVisible = false };
+                Canvas.SetLeft(rect, 0);
+                Canvas.SetTop(rect, c - h / 2);
+                MatrixCanvas.Children.Add(rect);
+                break;
+            }
+            case 6: // LED-Band (senkrecht)
+            {
+                double w = size * 0.12;
+                var rect = new Rectangle { Width = w, Height = size, Stroke = TemplateBrush, StrokeThickness = 2, Fill = Brushes.Transparent, IsHitTestVisible = false };
+                Canvas.SetLeft(rect, c - w / 2);
+                Canvas.SetTop(rect, 0);
+                MatrixCanvas.Children.Add(rect);
+                break;
+            }
+        }
+    }
+
+    /// <summary>Zeichnet <paramref name="bladeCount"/> geschwungene Lüfterblätter als Orientierungshilfe —
+    /// jedes Blatt eine Bezier-Kurve von der Nabe (<paramref name="hubRadius"/>) zum Außenring
+    /// (<paramref name="outerRadius"/>), leicht gegen die Blattrichtung verdreht.</summary>
+    private void AddFanBlades(double centerX, double centerY, double hubRadius, double outerRadius, int bladeCount)
+    {
+        for (int i = 0; i < bladeCount; i++)
+        {
+            double baseAngle = i * 2 * Math.PI / bladeCount;
+            double tipAngle = baseAngle + 0.9;
+            double ctrlAngle = baseAngle + 0.45;
+
+            Point start = new(centerX + Math.Cos(baseAngle) * hubRadius, centerY + Math.Sin(baseAngle) * hubRadius);
+            Point end = new(centerX + Math.Cos(tipAngle) * outerRadius, centerY + Math.Sin(tipAngle) * outerRadius);
+            Point ctrl1 = new(centerX + Math.Cos(baseAngle) * outerRadius * 0.6, centerY + Math.Sin(baseAngle) * outerRadius * 0.6);
+            Point ctrl2 = new(centerX + Math.Cos(ctrlAngle) * outerRadius * 0.9, centerY + Math.Sin(ctrlAngle) * outerRadius * 0.9);
+
+            var figure = new PathFigure { StartPoint = start };
+            figure.Segments.Add(new BezierSegment(ctrl1, ctrl2, end, true));
+            var path = new Path
+            {
+                Data = new PathGeometry(new[] { figure }),
+                Stroke = TemplateBrush,
+                StrokeThickness = 1.5,
+                IsHitTestVisible = false
+            };
+            MatrixCanvas.Children.Add(path);
+        }
+    }
+
+    private void AddTemplateEllipse(double centerX, double centerY, double radius)
+    {
+        var ellipse = new Ellipse { Width = radius * 2, Height = radius * 2, Stroke = TemplateBrush, StrokeThickness = 1.5, Fill = Brushes.Transparent, IsHitTestVisible = false };
+        Canvas.SetLeft(ellipse, centerX - radius);
+        Canvas.SetTop(ellipse, centerY - radius);
+        MatrixCanvas.Children.Add(ellipse);
+    }
+
+    private void OnBackgroundTemplateChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_initializing) Redraw();
+    }
+
     private void DrawGrid()
     {
         for (int i = 0; i <= N; i++)
@@ -163,8 +280,22 @@ public partial class LedShapeEditorWindow : Window
         if (SelectedKind != LedShapeKind.Custom || CellAt(e.GetPosition(MatrixCanvas)) is not { } cell) return;
         _drawing = true;
         MatrixCanvas.CaptureMouse();
-        if (TryAdd(cell)) Redraw();
+        bool added = TryAdd(cell);
+        if (added) Redraw();
+
+        // Egal ob neu gesetzt oder eine bereits vorhandene LED erneut angetippt — beides soll am echten
+        // Gerät kurz weiß aufleuchten, damit der Nutzer die Matrix-Zelle der physischen LED zuordnen kann.
+        int index = added ? _customPoints.Count - 1 : _customPoints.IndexOf(cell);
+        if (index >= 0) TapIdentify(index);
     }
+
+    /// <summary>Lässt die physische LED mit Index <paramref name="ledIndex"/> (Reihenfolge = Klickreihenfolge,
+    /// genau wie beim echten Effekt-Rendering) für <see cref="TapIdentifyDuration"/> weiß aufleuchten.
+    /// Ohne verbundenes Gerät (<see cref="_engine"/>/<see cref="_deviceId"/> null) passiert nichts.</summary>
+    private void TapIdentify(int ledIndex) =>
+        _engine?.Identify(_deviceId, _zoneIndex, _reportedCount, TapIdentifyDuration, ledIndex, RgbColor.White);
+
+    private void StopTapIdentify() => _engine?.Identify(null, 0, 0, TimeSpan.Zero);
 
     private void OnMatrixMouseMove(object sender, MouseEventArgs e)
     {
@@ -181,7 +312,7 @@ public partial class LedShapeEditorWindow : Window
         // damit eine gezogene Linie lückenlos LED an LED reiht.
         bool changed = false;
         foreach (var p in LineCells(_customPoints[^1], target))
-            changed |= TryAdd(p);
+            if (TryAdd(p)) { changed = true; TapIdentify(_customPoints.Count - 1); }
         if (changed) Redraw();
     }
 
@@ -249,8 +380,13 @@ public partial class LedShapeEditorWindow : Window
         }
         Result = BuildShape();
         NewName = DeviceNameBox.Text.Trim();
+        StopTapIdentify();
         DialogResult = true;
     }
 
-    private void OnCancelClick(object sender, RoutedEventArgs e) => DialogResult = false;
+    private void OnCancelClick(object sender, RoutedEventArgs e)
+    {
+        StopTapIdentify();
+        DialogResult = false;
+    }
 }

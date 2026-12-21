@@ -35,7 +35,7 @@ public sealed class CanvasEffectEngine : IDisposable
     /// es wird nichts am Effekt-Zustand selbst verändert, nur die pro Bild gesendete Farbe überschrieben.
     /// Von der UI (Klick in der Geräteliste) und vom Takt-Thread gelesen/geschrieben, daher volatile/lock.</summary>
     private readonly object _identifyLock = new();
-    private (string DeviceId, int ZoneIndex, int LedCount)? _identifyTarget;
+    private (string DeviceId, int ZoneIndex, int LedCount, int? LedIndex, RgbColor Color)? _identifyTarget;
     private TimeSpan _identifyUntil;
     private bool _identifySentOnce;
     /// <summary>War die Zone während des aktuellen Identify-Fensters mindestens einmal in einem
@@ -47,12 +47,14 @@ public sealed class CanvasEffectEngine : IDisposable
     /// <summary>Markiert <paramref name="deviceId"/>/<paramref name="zoneIndex"/> für <paramref name="duration"/>
     /// als "identifizieren" (durchgehend Markierungsfarbe statt Effekt). Ein vorheriges Ziel wird dabei
     /// automatisch ersetzt (läuft dann sofort mit seinem eigentlichen Effekt weiter).
-    /// <paramref name="deviceId"/> == null beendet die Markierung sofort.</summary>
-    public void Identify(string? deviceId, int zoneIndex, int ledCount, TimeSpan duration)
+    /// <paramref name="deviceId"/> == null beendet die Markierung sofort. Ist <paramref name="ledIndex"/>
+    /// gesetzt (z. B. aus dem LED-Anordnung-Editor), leuchtet nur diese eine LED in <paramref name="color"/>
+    /// (Standard Weiß), alle anderen der Zone bleiben schwarz — statt die ganze Zone einzufärben.</summary>
+    public void Identify(string? deviceId, int zoneIndex, int ledCount, TimeSpan duration, int? ledIndex = null, RgbColor? color = null)
     {
         lock (_identifyLock)
         {
-            _identifyTarget = deviceId is null ? null : (deviceId, zoneIndex, ledCount);
+            _identifyTarget = deviceId is null ? null : (deviceId, zoneIndex, ledCount, ledIndex, color ?? IdentifyColor);
             _identifyUntil = _clock.Elapsed + duration;
             _identifySentOnce = false;
             _identifyWasPlaced = false;
@@ -169,8 +171,8 @@ public sealed class CanvasEffectEngine : IDisposable
 
     private void Tick(TimeSpan elapsed)
     {
-        (string DeviceId, int ZoneIndex, int LedCount)? identify = null;
-        (string DeviceId, int ZoneIndex, int LedCount)? expiredUnplaced = null;
+        (string DeviceId, int ZoneIndex, int LedCount, int? LedIndex, RgbColor Color)? identify = null;
+        (string DeviceId, int ZoneIndex, int LedCount, int? LedIndex, RgbColor Color)? expiredUnplaced = null;
         lock (_identifyLock)
         {
             if (_identifyTarget is { } target)
@@ -236,7 +238,7 @@ public sealed class CanvasEffectEngine : IDisposable
                     }
 
                     var colors = isIdentifyTarget
-                        ? SolidColors(IdentifyColor, item.LedCount)
+                        ? IdentifyColors(identify!.Value, item.LedCount)
                         : RenderItem(scene, item, _shapes.Get(item.DeviceId, item.ZoneIndex, item.LedCount), elapsed);
 
                     // Bewusst "fire and forget" mit Fehlerschlucken pro Tick — ein einzelner fehlgeschlagener
@@ -277,7 +279,7 @@ public sealed class CanvasEffectEngine : IDisposable
                 var provider = _registry.FindProviderFor(unplacedTarget.DeviceId);
                 if (provider is not null && provider.IsConnected)
                 {
-                    var colors = SolidColors(IdentifyColor, unplacedTarget.LedCount);
+                    var colors = IdentifyColors(unplacedTarget, unplacedTarget.LedCount);
                     var deviceId = unplacedTarget.DeviceId;
                     _ = provider.SetZoneColorsAsync(deviceId, unplacedTarget.ZoneIndex, colors).ContinueWith(t =>
                     {
@@ -295,15 +297,26 @@ public sealed class CanvasEffectEngine : IDisposable
         return colors;
     }
 
+    /// <summary>Farben für ein Identify-Ziel: ohne <see cref="LedIndex"/> die ganze Zone in
+    /// <see cref="Color"/> (klassisches "Gerät identifizieren"), mit gesetztem Index nur genau diese
+    /// eine LED, alle anderen schwarz (LED-Anordnung-Editor: einzelne LED antippen/setzen).</summary>
+    private static RgbColor[] IdentifyColors((string DeviceId, int ZoneIndex, int LedCount, int? LedIndex, RgbColor Color) target, int ledCount)
+    {
+        if (target.LedIndex is not { } index) return SolidColors(target.Color, ledCount);
+        var colors = new RgbColor[Math.Max(ledCount, index + 1)];
+        colors[index] = target.Color;
+        return colors;
+    }
+
     /// <summary>Render-Funktion für eine Zone: rechnet mit dem aktuellen Stand von Fenster, Element und
     /// LED-Form zum Zeitpunkt "Engine-Uhr + lead" — läuft im Sende-Thread des Providers.</summary>
     private ZoneFrameSource CreateSource(EffectScene scene, DeviceLayoutItem item) => lead =>
     {
-        (string DeviceId, int ZoneIndex, int LedCount)? identify;
+        (string DeviceId, int ZoneIndex, int LedCount, int? LedIndex, RgbColor Color)? identify;
         TimeSpan now = Elapsed + lead;
         lock (_identifyLock) identify = _identifyTarget is { } t && now <= _identifyUntil ? t : null;
         if (identify is { } id && id.DeviceId == item.DeviceId && id.ZoneIndex == item.ZoneIndex)
-            return SolidColors(IdentifyColor, item.LedCount);
+            return IdentifyColors(id, item.LedCount);
         return RenderItem(scene, item, _shapes.Get(item.DeviceId, item.ZoneIndex, item.LedCount), now, padToLedCount: false);
     };
 

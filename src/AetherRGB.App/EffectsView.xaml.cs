@@ -1040,7 +1040,7 @@ public partial class EffectsView : UserControl
     private void EditShape(string deviceId, int zoneIndex, int reportedCount, string name)
     {
         var current = _shapes.Get(deviceId, zoneIndex, reportedCount);
-        var editor = new LedShapeEditorWindow(name, reportedCount, current) { Owner = Window.GetWindow(this) };
+        var editor = new LedShapeEditorWindow(name, reportedCount, current, _engine, deviceId, zoneIndex) { Owner = Window.GetWindow(this) };
         if (editor.ShowDialog() != true || editor.Result is not { } shape) return;
 
         _shapes.Set(deviceId, zoneIndex, shape);
