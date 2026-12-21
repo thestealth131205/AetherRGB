@@ -111,6 +111,7 @@ public partial class EffectsView : UserControl
         _scenes.AlignSynced(engine.Elapsed);
         BuildTabs();
         ShowScene(_scenes.Scenes.FirstOrDefault(s => s.Id == _scenes.ActiveSceneId) ?? _scenes.Scenes[0]);
+        SetView3D(_scenes.View3D, save: false);
         WarnMissingEffects();
         RefreshProfileButton();
         ProfilesChanged += RefreshProfileButton;
@@ -444,6 +445,7 @@ public partial class EffectsView : UserControl
         _selected = null;
         foreach (var item in scene.Items)
             AddVisual(item);
+        if (_scenes.View3D) Rebuild3DModel();
 
         EmptyHint.Visibility = scene.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         BuildTabs();
@@ -674,6 +676,7 @@ public partial class EffectsView : UserControl
         visual.Selected += Select;
         visual.Changed += _ => UpdateFields();
         visual.DragCompleted += _ => SaveScenes();
+        visual.LayoutChanged += Update3DDevice;
         _visuals.Add(visual);
         DeviceCanvas.Children.Add(visual.Root);
         return visual;
@@ -746,6 +749,10 @@ public partial class EffectsView : UserControl
         LedShapeKind.Custom => shape.AspectRatio >= 1
             ? (Math.Min(600, 220 * shape.AspectRatio), 220)
             : (220, Math.Min(600, 220 / shape.AspectRatio)),
+        // Fertiges 3D-Gerät: exakt dessen Seitenverhältnis, damit die LEDs wie im Editor auf dem Modell sitzen.
+        LedShapeKind.Model => shape.AspectRatio >= 1
+            ? (Math.Min(220, 1000 / shape.AspectRatio) * shape.AspectRatio, Math.Min(220, 1000 / shape.AspectRatio))
+            : (220 * shape.AspectRatio, 220),
         _ => (220, 220)
     };
 
@@ -995,6 +1002,7 @@ public partial class EffectsView : UserControl
         if (_selected is null || _scene is null) return;
         _scene.Items.Remove(_selected.Item);
         DeviceCanvas.Children.Remove(_selected.Root);
+        Remove3DDevice(_selected);
         _visuals.Remove(_selected);
         _selected = null;
         EmptyHint.Visibility = _scene.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -1062,7 +1070,7 @@ public partial class EffectsView : UserControl
 
         // Andere Grundform -> Rechteck in allen Fenstern auf eine passende Startgröße setzen, sonst wird
         // z. B. ein Kreis in einen flachen Streifen gequetscht.
-        if (shape.Kind != current.Kind || shape.Kind == LedShapeKind.Custom)
+        if (shape.Kind != current.Kind || shape.Kind is LedShapeKind.Custom or LedShapeKind.Model)
         {
             var (w, h) = DefaultSize(shape);
             foreach (var item in _scenes.Scenes.SelectMany(s => s.Items).Where(i => i.DeviceId == deviceId && i.ZoneIndex == zoneIndex))
@@ -1088,6 +1096,7 @@ public partial class EffectsView : UserControl
         LedShapeKind.Circle => $"Kreis, {shape.LedCount} LEDs",
         LedShapeKind.Square => $"Quadrat, {shape.LedCount} LEDs",
         LedShapeKind.Custom => $"frei, {shape.LedCount} LEDs",
+        LedShapeKind.Model => $"3D-Gerät {DeviceModelCatalog.DisplayName(shape.Model)}, {shape.LedCount} LEDs",
         _ => $"Schnur, {shape.LedCount} LEDs"
     };
 

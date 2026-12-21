@@ -196,6 +196,9 @@ public sealed class SceneCollection
 {
     public List<EffectScene> Scenes { get; set; } = new();
     public string? ActiveSceneId { get; set; }
+    /// <summary>Effekt-Fläche in der 3D-Ansicht (gekippte, drehbare Ebene) statt flach in 2D zeigen.
+    /// Reine Ansicht — Effekte und Gerätepositionen bleiben unverändert.</summary>
+    public bool View3D { get; set; }
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 

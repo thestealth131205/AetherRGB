@@ -9,8 +9,9 @@ using AetherRGB.Core.Layout;
 
 namespace AetherRGB.App;
 
-/// <summary>Legt die physische LED-Anordnung eines Geräts fest: Schnur, Kreis, Quadrat oder frei auf einer
-/// 100x100-Pixelmatrix gezeichnet (Klickreihenfolge = LED-Reihenfolge). Gespeichert wird nur Form + Anzahl,
+/// <summary>Legt die physische LED-Anordnung eines Geräts fest: Schnur, Kreis, Quadrat, frei auf einer
+/// 100x100-Pixelmatrix gezeichnet oder auf ein fertiges 3D-Gerät gesetzt (Klickreihenfolge = LED-Reihenfolge,
+/// siehe <c>LedShapeEditorWindow.Model3D.cs</c>). Gespeichert wird nur Form + Anzahl,
 /// nie die Position auf der Matrix — siehe <see cref="LedShape.FromPoints"/>.</summary>
 public partial class LedShapeEditorWindow : Window
 {
@@ -62,13 +63,17 @@ public partial class LedShapeEditorWindow : Window
         LedCountBox.Text = (current.Kind == LedShapeKind.Custom ? Math.Max(1, reportedLedCount) : current.LedCount).ToString();
         if (current.Kind == LedShapeKind.Custom)
             _customPoints.AddRange(current.ToMatrixPreview());
+        if (current.Kind == LedShapeKind.Model)
+            _modelPoints.AddRange(current.Points);
+        InitModelCombo(current.Kind == LedShapeKind.Model ? current.Model : DeviceModelKind.Fan);
 
-        if (current.Kind != LedShapeKind.Custom) _lastPresetKind = current.Kind;
+        if (current.Kind is not (LedShapeKind.Custom or LedShapeKind.Model)) _lastPresetKind = current.Kind;
         switch (current.Kind)
         {
             case LedShapeKind.Circle: KindCircle.IsChecked = true; break;
             case LedShapeKind.Square: KindSquare.IsChecked = true; break;
             case LedShapeKind.Custom: KindCustom.IsChecked = true; break;
+            case LedShapeKind.Model: KindModel.IsChecked = true; break;
             default: KindLine.IsChecked = true; break;
         }
 
@@ -80,13 +85,20 @@ public partial class LedShapeEditorWindow : Window
     private LedShapeKind SelectedKind =>
         KindCircle.IsChecked == true ? LedShapeKind.Circle :
         KindSquare.IsChecked == true ? LedShapeKind.Square :
-        KindCustom.IsChecked == true ? LedShapeKind.Custom : LedShapeKind.Line;
+        KindCustom.IsChecked == true ? LedShapeKind.Custom :
+        KindModel.IsChecked == true ? LedShapeKind.Model : LedShapeKind.Line;
 
     private int PresetCount => int.TryParse(LedCountBox.Text, out var n) ? Math.Clamp(n, 1, 2000) : Math.Max(1, _reportedCount);
 
-    private LedShape BuildShape() => SelectedKind == LedShapeKind.Custom
-        ? LedShape.FromPoints(_customPoints)
-        : new LedShape { Kind = SelectedKind, LedCount = PresetCount };
+    private LedShape BuildShape() => SelectedKind switch
+    {
+        LedShapeKind.Custom => LedShape.FromPoints(_customPoints),
+        LedShapeKind.Model => LedShape.FromModelPoints(SelectedModel, _modelPoints),
+        _ => new LedShape { Kind = SelectedKind, LedCount = PresetCount }
+    };
+
+    /// <summary>Die per Klick gesetzten Punkte der aktuellen Anordnung (Rückgängig/Leeren wirken darauf).</summary>
+    private List<LedPoint> ActivePoints => SelectedKind == LedShapeKind.Model ? _modelPoints : _customPoints;
 
     private void OnKindChanged(object sender, RoutedEventArgs e)
     {
@@ -94,12 +106,15 @@ public partial class LedShapeEditorWindow : Window
 
         // Beim Wechsel auf "Frei zeichnen" die bisherige Vorlage als Startpunkt übernehmen (doppelte
         // Zellen entfernt) — so lässt sich z. B. ein Kreis nachträglich anpassen. "Leeren" startet bei null.
-        if (SelectedKind == LedShapeKind.Custom && _customPoints.Count == 0)
+        if (SelectedKind is LedShapeKind.Custom or LedShapeKind.Model && ActivePoints.Count == 0)
         {
             var preview = new LedShape { Kind = _lastPresetKind, LedCount = PresetCount };
             _customPoints.AddRange(preview.ToMatrixPreview().Distinct());
         }
-        if (SelectedKind != LedShapeKind.Custom) _lastPresetKind = SelectedKind;
+        // Beim ersten Wechsel auf "3D-Gerät" die LEDs schon mal gleichmäßig auf das Modell setzen.
+        if (SelectedKind == LedShapeKind.Model && _modelPoints.Count == 0)
+            _modelPoints.AddRange(DeviceModelCatalog.SuggestPoints(SelectedModel, PresetCount));
+        if (SelectedKind is not (LedShapeKind.Custom or LedShapeKind.Model)) _lastPresetKind = SelectedKind;
 
         UpdatePanels();
         Redraw();
@@ -114,9 +129,12 @@ public partial class LedShapeEditorWindow : Window
 
     private void UpdatePanels()
     {
-        bool custom = SelectedKind == LedShapeKind.Custom;
+        bool custom = SelectedKind == LedShapeKind.Custom, model = SelectedKind == LedShapeKind.Model;
         PresetPanel.Visibility = custom ? Visibility.Collapsed : Visibility.Visible;
         CustomPanel.Visibility = custom ? Visibility.Visible : Visibility.Collapsed;
+        ModelPanel.Visibility = ModelPlacePanel.Visibility = model ? Visibility.Visible : Visibility.Collapsed;
+        MatrixHost.Visibility = model ? Visibility.Collapsed : Visibility.Visible;
+        ModelHost.Visibility = model ? Visibility.Visible : Visibility.Collapsed;
         MatrixCanvas.Cursor = custom ? Cursors.Pen : Cursors.Arrow;
     }
 
@@ -124,6 +142,11 @@ public partial class LedShapeEditorWindow : Window
 
     private void Redraw()
     {
+        if (SelectedKind == LedShapeKind.Model)
+        {
+            RedrawModel();
+            return;
+        }
         MatrixCanvas.Children.Clear();
         DrawBackgroundTemplate();
         DrawGrid();
@@ -360,14 +383,14 @@ public partial class LedShapeEditorWindow : Window
 
     private void OnUndoClick(object sender, RoutedEventArgs e)
     {
-        if (_customPoints.Count == 0) return;
-        _customPoints.RemoveAt(_customPoints.Count - 1);
+        if (ActivePoints.Count == 0) return;
+        ActivePoints.RemoveAt(ActivePoints.Count - 1);
         Redraw();
     }
 
     private void OnClearClick(object sender, RoutedEventArgs e)
     {
-        _customPoints.Clear();
+        ActivePoints.Clear();
         Redraw();
     }
 

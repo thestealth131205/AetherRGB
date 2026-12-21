@@ -159,7 +159,22 @@ public sealed class DeviceVisual
     }
 
     /// <summary>Gerät offline/nicht gefunden: abgedunkelt, bleibt aber platziert.</summary>
-    public void SetOnline(bool online) => Root.Opacity = online ? 1.0 : 0.45;
+    public void SetOnline(bool online)
+    {
+        IsOnline = online;
+        Root.Opacity = online ? 1.0 : 0.45;
+    }
+
+    public bool IsOnline { get; private set; } = true;
+
+    public LedShape Shape => _shape;
+
+    /// <summary>Die Live-Farben der LED-Kacheln (Index = LED-Nummer) — die 3D-Ansicht nutzt dieselben Pinsel,
+    /// damit ihre LEDs ohne eigene Aktualisierung mitleuchten.</summary>
+    public IReadOnlyList<SolidColorBrush> LedBrushes => _ledBrushes;
+
+    /// <summary>Form, Größe oder LED-Reihenfolge haben sich geändert (die Kacheln wurden neu angeordnet).</summary>
+    public event Action<DeviceVisual>? LayoutChanged;
 
     public void SetShape(LedShape shape)
     {
@@ -216,30 +231,8 @@ public sealed class DeviceVisual
         var positions = _shape.ComputeNormalizedPositions();
         if (positions.Count == 0) return;
 
-        double w = Item.Width, h = Item.Height, ledW, ledH;
-        switch (_shape.Kind)
-        {
-            case LedShapeKind.Line:
-                ledW = Math.Max(2, w / positions.Count - 3);
-                ledH = Math.Max(2, h - 8);
-                break;
-            case LedShapeKind.Custom:
-            {
-                int cols = _shape.Points.Max(p => p.X) + 1, rows = _shape.Points.Max(p => p.Y) + 1;
-                ledW = Math.Max(2, w / cols - 2);
-                ledH = Math.Max(2, h / rows - 2);
-                double s = Math.Min(ledW, ledH);
-                ledW = ledH = s;
-                break;
-            }
-            default:
-            {
-                double perimeter = _shape.Kind == LedShapeKind.Circle ? Math.PI * (w + h) / 2 : 2 * (w + h);
-                double s = Math.Clamp(perimeter / positions.Count - 3, 2, Math.Min(w, h) / 3);
-                ledW = ledH = s;
-                break;
-            }
-        }
+        double w = Item.Width, h = Item.Height;
+        var (ledW, ledH) = LedTileSize();
 
         double radius = Math.Min(ledW, ledH) * 0.3;
         for (int i = 0; i < _leds.Count && i < positions.Count; i++)
@@ -253,6 +246,43 @@ public sealed class DeviceVisual
             var pos = positions[Item.ReverseLeds ? positions.Count - 1 - i : i];
             Canvas.SetLeft(led, pos.U * w - ledW / 2);
             Canvas.SetTop(led, pos.V * h - ledH / 2);
+        }
+        LayoutChanged?.Invoke(this);
+    }
+
+    /// <summary>Größe einer LED-Kachel (Fläche-Pixel) im aktuellen Rechteck; abhängig von Form und Dichte.</summary>
+    public (double W, double H) LedTileSize()
+    {
+        int count = _shape.ComputeNormalizedPositions().Count;
+        if (count == 0) return (2, 2);
+        double w = Item.Width, h = Item.Height;
+        switch (_shape.Kind)
+        {
+            case LedShapeKind.Line:
+                return (Math.Max(2, w / count - 3), Math.Max(2, h - 8));
+            case LedShapeKind.Custom:
+            {
+                int cols = _shape.Points.Max(p => p.X) + 1, rows = _shape.Points.Max(p => p.Y) + 1;
+                double s = Math.Min(Math.Max(2, w / cols - 2), Math.Max(2, h / rows - 2));
+                return (s, s);
+            }
+            case LedShapeKind.Model:
+            {
+                // Auf ein 3D-Gerät gesetzt: Kachel etwas kleiner als der mittlere Abstand benachbarter LEDs.
+                var positions = _shape.ComputeNormalizedPositions();
+                double gap = 0;
+                for (int i = 1; i < count; i++)
+                    gap += Math.Sqrt(Math.Pow((positions[i].U - positions[i - 1].U) * w, 2) + Math.Pow((positions[i].V - positions[i - 1].V) * h, 2));
+                double s = count > 1 ? gap / (count - 1) * 0.8 : Math.Min(w, h) / 4;
+                s = Math.Clamp(s, 3, Math.Max(3, Math.Min(w, h) / 4));
+                return (s, s);
+            }
+            default:
+            {
+                double perimeter = _shape.Kind == LedShapeKind.Circle ? Math.PI * (w + h) / 2 : 2 * (w + h);
+                double s = Math.Clamp(perimeter / count - 3, 2, Math.Min(w, h) / 3);
+                return (s, s);
+            }
         }
     }
 

@@ -24,6 +24,14 @@
                 <!-- Dropdown: welche Effekt-Fenster synchron laufen -->
                 <Button x:Name="SyncButton" DockPanel.Dock="Right" Style="{StaticResource TabButton}" Content="⇄  Synchron ▾"
                         ToolTip="Effekt-Fenster wählen, die synchron miteinander laufen sollen" Click="OnSyncButtonClick" />
+                <!-- Ansicht der Fläche: flach (2D, bearbeitbar) oder als drehbare, gekippte Ebene (3D) -->
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button x:Name="View2DButton" Style="{StaticResource TabButton}" Content="2D" Tag="Active"
+                            ToolTip="Flache Ansicht — Geräte platzieren, verschieben, drehen" Click="OnView2DClick" />
+                    <Button x:Name="View3DButton" Style="{StaticResource TabButton}" Content="3D" Margin="4,0,0,0"
+                            ToolTip="3D-Ansicht — Geräte als 3D-Modelle (Lüfter, Streifen, Rahmen) vor dem Effekt; ziehen dreht, Mausrad zoomt, Doppelklick setzt zurück"
+                            Click="OnView3DClick" />
+                </StackPanel>
                 <!-- Profile: kompletter Stand aller Effekt-Fenster, per Hotkey umschaltbar -->
                 <Button x:Name="ProfileButton" DockPanel.Dock="Right" Style="{StaticResource TabButton}" Content="🗂  Profil ▾"
                         ToolTip="Profil wechseln, speichern oder verwalten — ein Profil merkt sich alle Effekt-Fenster mit Effekten und Geräten"
@@ -58,6 +66,7 @@
 
             <!-- Fläche mit Live-Vorschau + platzierten Geräten -->
             <Border Grid.Row="2" CornerRadius="14" Background="#08090C" Padding="0">
+                <Grid>
                 <Viewbox Stretch="Uniform">
                     <Grid x:Name="SurfaceRoot" Width="1600" Height="800">
                         <Image x:Name="PreviewImage" Stretch="Fill" RenderOptions.BitmapScalingMode="Linear" />
@@ -69,6 +78,30 @@
                                    Text="Geräte aus der Liste rechts hierher ziehen" />
                     </Grid>
                 </Viewbox>
+
+                <!-- 3D-Ansicht: Blick durch die Glasseite in ein PC-Gehäuse, Effekt-Vorschau auf der Mainboard-Wand, davor jedes Gerät als 3D-Modell. Liegt deckend
+                     über der 2D-Fläche; die LED-Farben kommen aus deren Kacheln. -->
+                <Grid x:Name="View3DHost" Visibility="Collapsed" Background="#08090C" ClipToBounds="True" AllowDrop="True"
+                      MouseLeftButtonDown="On3DMouseDown" MouseMove="On3DMouseMove" MouseLeftButtonUp="On3DMouseUp"
+                      MouseWheel="On3DMouseWheel" DragEnter="On3DDragEnter">
+                    <Viewport3D x:Name="Viewport3D" IsHitTestVisible="False">
+                        <Viewport3D.Camera>
+                            <PerspectiveCamera x:Name="Camera3D" FieldOfView="45" UpDirection="0,1,0" />
+                        </Viewport3D.Camera>
+                        <ModelVisual3D>
+                            <ModelVisual3D.Content>
+                                <Model3DGroup x:Name="Scene3D">
+                                    <AmbientLight Color="#909090" />
+                                    <DirectionalLight Color="#707070" Direction="-0.4,-0.6,-1" />
+                                </Model3DGroup>
+                            </ModelVisual3D.Content>
+                        </ModelVisual3D>
+                    </Viewport3D>
+                    <TextBlock HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="14,0,0,10" IsHitTestVisible="False"
+                               FontSize="11" Foreground="#80FFFFFF"
+                               Text="3D-Ansicht · ziehen = drehen · Mausrad = zoomen · Doppelklick = zurücksetzen · Geräte bearbeiten in 2D" />
+                </Grid>
+                </Grid>
             </Border>
 
             <!-- Eigenschaften des gewählten Geräts -->

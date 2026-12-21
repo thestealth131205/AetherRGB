@@ -12,7 +12,10 @@ public enum LedShapeKind
     /// <summary>Rahmen (z. B. Monitor-Backlight) — LEDs gleichmäßig auf dem Rechteckumfang, Start oben links.</summary>
     Square,
     /// <summary>Frei auf der 100x100-Pixelmatrix gezeichnet — Reihenfolge der Klicks = LED-Reihenfolge.</summary>
-    Custom
+    Custom,
+    /// <summary>Auf ein fertiges 3D-Gerät (<see cref="LedShape.Model"/>) gesetzt — Punkte liegen absolut auf dem
+    /// <see cref="LedShape.ModelGrid"/>-Raster der Vorlage, Reihenfolge der Klicks = LED-Reihenfolge.</summary>
+    Model
 }
 
 /// <summary>Ein Punkt auf der 100x100-Zeichenmatrix des Form-Editors.</summary>
@@ -26,13 +29,21 @@ public sealed class LedShape
 {
     public const int MatrixSize = 100;
 
+    /// <summary>Auflösung des Rasters bei <see cref="LedShapeKind.Model"/> (pro Achse, gestreckt auf die Vorlage) —
+    /// feiner als die Zeichenmatrix, damit auch dichte Streifen genau sitzen.</summary>
+    public const int ModelGrid = 1000;
+
     public LedShapeKind Kind { get; set; } = LedShapeKind.Line;
 
-    /// <summary>Anzahl der LEDs. Bei <see cref="LedShapeKind.Custom"/> immer gleich <c>Points.Count</c>.</summary>
+    /// <summary>Nur bei <see cref="LedShapeKind.Model"/>: die 3D-Vorlage, auf der die LEDs sitzen.</summary>
+    public DeviceModelKind Model { get; set; } = DeviceModelKind.Fan;
+
+    /// <summary>Anzahl der LEDs. Bei <see cref="LedShapeKind.Custom"/>/<see cref="LedShapeKind.Model"/> immer gleich <c>Points.Count</c>.</summary>
     public int LedCount { get; set; }
 
-    /// <summary>Nur bei <see cref="LedShapeKind.Custom"/>: Matrixpunkte in LED-Reihenfolge (Index 0 = LED 1),
-    /// bereits auf die linke obere Ecke der Bounding-Box verschoben (Position auf der Matrix ist egal).</summary>
+    /// <summary>Bei <see cref="LedShapeKind.Custom"/>: Matrixpunkte in LED-Reihenfolge (Index 0 = LED 1),
+    /// bereits auf die linke obere Ecke der Bounding-Box verschoben (Position auf der Matrix ist egal).
+    /// Bei <see cref="LedShapeKind.Model"/>: unverschobene Punkte auf dem <see cref="ModelGrid"/>-Raster der Vorlage.</summary>
     public List<LedPoint> Points { get; set; } = new();
 
     public static LedShape DefaultFor(int ledCount) => new() { Kind = LedShapeKind.Line, LedCount = Math.Max(1, ledCount) };
@@ -51,6 +62,21 @@ public sealed class LedShape
         };
     }
 
+    /// <summary>LEDs auf einer 3D-Vorlage, Punkte in <see cref="ModelGrid"/>-Koordinaten (nicht verschoben — die
+    /// Lage auf dem Gerät ist hier gerade der Sinn).</summary>
+    public static LedShape FromModelPoints(DeviceModelKind model, IReadOnlyList<LedPoint> points) => new()
+    {
+        Kind = LedShapeKind.Model,
+        Model = model,
+        LedCount = points.Count,
+        Points = points.ToList()
+    };
+
+    /// <summary>Normierte Position (0..1) auf der Vorlage → Rasterpunkt.</summary>
+    public static LedPoint ToModelPoint(double u, double v) => new(
+        Math.Clamp((int)(u * ModelGrid), 0, ModelGrid - 1),
+        Math.Clamp((int)(v * ModelGrid), 0, ModelGrid - 1));
+
     /// <summary>Seitenverhältnis (Breite/Höhe) der Form — für eine sinnvolle Startgröße beim Platzieren.</summary>
     [JsonIgnore]
     public double AspectRatio => Kind switch
@@ -58,13 +84,14 @@ public sealed class LedShape
         LedShapeKind.Line => Math.Max(1, LedCount) * 1.2,
         LedShapeKind.Custom when Points.Count > 0 =>
             (Points.Max(p => p.X) + 1.0) / (Points.Max(p => p.Y) + 1.0),
+        LedShapeKind.Model => DeviceModelCatalog.AspectRatio(Model),
         _ => 1.0
     };
 
     /// <summary>Normierte LED-Positionen (0..1 in beiden Achsen) in LED-Reihenfolge.</summary>
     public IReadOnlyList<(double U, double V)> ComputeNormalizedPositions()
     {
-        int count = Kind == LedShapeKind.Custom ? Points.Count : Math.Max(0, LedCount);
+        int count = Kind is LedShapeKind.Custom or LedShapeKind.Model ? Points.Count : Math.Max(0, LedCount);
         var result = new (double U, double V)[count];
         if (count == 0) return result;
 
@@ -112,6 +139,11 @@ public sealed class LedShape
                 }
                 break;
             }
+
+            case LedShapeKind.Model:
+                for (int i = 0; i < count; i++)
+                    result[i] = ((Points[i].X + 0.5) / ModelGrid, (Points[i].Y + 0.5) / ModelGrid);
+                break;
         }
         return result;
     }

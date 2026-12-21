@@ -24,10 +24,27 @@
                 <RadioButton x:Name="KindCircle" Content="Kreis (z. B. Lüfter)" GroupName="Kind" Foreground="{StaticResource BrushText}" Margin="0,3" Checked="OnKindChanged" />
                 <RadioButton x:Name="KindSquare" Content="Quadrat / Rahmen" GroupName="Kind" Foreground="{StaticResource BrushText}" Margin="0,3" Checked="OnKindChanged" />
                 <RadioButton x:Name="KindCustom" Content="Frei zeichnen" GroupName="Kind" Foreground="{StaticResource BrushText}" Margin="0,3" Checked="OnKindChanged" />
+                <RadioButton x:Name="KindModel" Content="3D-Gerät (LEDs daraufsetzen)" GroupName="Kind" Foreground="{StaticResource BrushText}" Margin="0,3" Checked="OnKindChanged" />
+
+                <StackPanel x:Name="ModelPanel" Margin="0,16,0,0">
+                    <TextBlock Text="Gerät" Style="{StaticResource MutedText}" Margin="0,0,0,6" />
+                    <ComboBox x:Name="ModelCombo" SelectionChanged="OnModelChanged" />
+                </StackPanel>
 
                 <StackPanel x:Name="PresetPanel" Margin="0,16,0,0">
                     <TextBlock Text="Anzahl LEDs" Style="{StaticResource MutedText}" Margin="0,0,0,6" />
                     <TextBox x:Name="LedCountBox" Width="100" HorizontalAlignment="Left" TextChanged="OnLedCountChanged" />
+                </StackPanel>
+
+                <StackPanel x:Name="ModelPlacePanel" Margin="0,12,0,0">
+                    <Button Content="Gleichmäßig verteilen" HorizontalAlignment="Left" Margin="0,0,0,10" Click="OnDistributeClick"
+                            ToolTip="Setzt die angegebene Anzahl LEDs gleichmäßig auf die Leuchtfläche des Geräts (Ring, Lichtleiste, Rand)." />
+                    <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,10"
+                               Text="Klicke die LEDs in der Reihenfolge auf das Gerät, in der sie verdrahtet sind — die erste ist LED 1. Mit gedrückter linker Maustaste kannst du entlangziehen, Rechtsklick auf eine LED entfernt sie, rechte Maustaste ziehen dreht das Gerät, Mausrad zoomt." />
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="Rückgängig" Margin="0,0,8,0" Click="OnUndoClick" />
+                        <Button Content="Leeren" Click="OnClearClick" />
+                    </StackPanel>
                 </StackPanel>
 
                 <StackPanel x:Name="CustomPanel" Margin="0,16,0,0">
@@ -62,11 +79,37 @@
 
         <!-- ==== Rechte Spalte: 100x100-Matrix ==== -->
         <Border Grid.Column="1" Style="{StaticResource Card}" Padding="10" Margin="0">
-            <Viewbox Stretch="Uniform">
+            <Grid>
+            <Viewbox x:Name="MatrixHost" Stretch="Uniform">
                 <Canvas x:Name="MatrixCanvas" Width="600" Height="600" Background="#101117" ClipToBounds="True"
                         MouseLeftButtonDown="OnMatrixLeftDown" MouseRightButtonDown="OnMatrixRightDown"
                         MouseMove="OnMatrixMouseMove" MouseLeftButtonUp="OnMatrixLeftUp" MouseLeave="OnMatrixMouseLeave" />
             </Viewbox>
+
+            <!-- 3D-Gerät: LEDs werden per Klick direkt auf das Modell gesetzt -->
+            <Grid x:Name="ModelHost" Visibility="Collapsed" Background="#101117" ClipToBounds="True" Cursor="Pen"
+                  MouseLeftButtonDown="OnModelLeftDown" MouseLeftButtonUp="OnModelLeftUp"
+                  MouseRightButtonDown="OnModelRightDown" MouseRightButtonUp="OnModelRightUp"
+                  MouseMove="OnModelMouseMove" MouseWheel="OnModelMouseWheel" MouseLeave="OnMatrixMouseLeave">
+                <Viewport3D x:Name="ModelViewport">
+                    <Viewport3D.Camera>
+                        <PerspectiveCamera x:Name="ModelCamera" FieldOfView="40" UpDirection="0,1,0" />
+                    </Viewport3D.Camera>
+                    <ModelVisual3D>
+                        <ModelVisual3D.Content>
+                            <Model3DGroup>
+                                <AmbientLight Color="#909090" />
+                                <DirectionalLight Color="#707070" Direction="-0.4,-0.6,-1" />
+                            </Model3DGroup>
+                        </ModelVisual3D.Content>
+                    </ModelVisual3D>
+                    <ModelVisual3D x:Name="ModelScene" />
+                </Viewport3D>
+                <TextBlock HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10,0,0,8" IsHitTestVisible="False"
+                           FontSize="11" Foreground="#80FFFFFF"
+                           Text="Linksklick = LED setzen · Rechtsklick = LED entfernen · rechts ziehen = drehen · Mausrad = zoomen" />
+            </Grid>
+            </Grid>
         </Border>
     </Grid>
 </Window>
