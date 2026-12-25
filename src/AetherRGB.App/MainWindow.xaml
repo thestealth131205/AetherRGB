@@ -34,7 +34,7 @@
                             ToolTip="Tastaturen verbinden, Profile, Beleuchtung, Tastenbelegung und Makros">
                         <TextBlock Text="⌨  Tastaturen" />
                     </Button>
-                    <Button x:Name="NavMouseButton" Style="{StaticResource NavButton}" Click="OnNavClick" Visibility="Collapsed"
+                    <Button x:Name="NavMouseButton" Style="{StaticResource NavButton}" Click="OnNavClick"
                             ToolTip="AetherMouse: Eco/Game (8 kHz), DPI, Spiele, Aim-Korrektur, Aim-Test und Auswertung">
                         <TextBlock Text="🖱  Maus" />
                     </Button>
@@ -109,7 +109,7 @@
                 <local:KeyboardsView x:Name="KeyboardsPanel" />
             </Grid>
 
-            <!-- ==== Seite: Maus (AetherMouse-Bridge, nur wenn eingebunden) ==== -->
+            <!-- ==== Seite: Maus (AetherMouse-Bridge) ==== -->
             <Grid x:Name="PageMouse" Grid.Row="0" Margin="32,24,32,16" Visibility="Collapsed">
                 <ContentControl x:Name="MousePageHost" />
             </Grid>

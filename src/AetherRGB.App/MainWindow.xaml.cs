@@ -67,9 +67,7 @@ public partial class MainWindow : Window
     private GameProfileWatcher? _gameProfileWatcher;
     private SensorPanelService? _sensorPanels;
     private CoolingService? _cooling;
-#if AETHERMOUSE
     private AetherMouse.Bridge.AetherMouseService? _aetherMouse;
-#endif
     private readonly System.Windows.Threading.DispatcherTimer _screenStatusTimer = new() { Interval = TimeSpan.FromSeconds(1) };
 
     /// <summary>Prüft im Hintergrund regelmäßig erneut auf neue Geräte (z. B. einen gerade
@@ -1013,21 +1011,23 @@ public partial class MainWindow : Window
         _cooling.OpenWindow(this);
     }
 
-    // ===================== AetherMouse (optionales Bridge-Assembly) =====================
+    // ===================== AetherMouse (Bridge-Assembly) =====================
 
     private void InitializeAetherMouse()
     {
-#if AETHERMOUSE
         try
         {
             _aetherMouse = new AetherMouse.Bridge.AetherMouseService();
             _aetherMouse.LogMessage += (level, message) => Log(message, (LogLevel)(int)level);
             _aetherMouse.Initialize();
             MousePageHost.Content = _aetherMouse.CreateView();
-            NavMouseButton.Visibility = Visibility.Visible;
         }
-        catch (Exception ex) { Log("AetherMouse konnte nicht gestartet werden: " + ExceptionText.Describe(ex), LogLevel.Error); }
-#endif
+        catch (Exception ex)
+        {
+            var text = "AetherMouse konnte nicht gestartet werden: " + ExceptionText.Describe(ex);
+            Log(text, LogLevel.Error);
+            MousePageHost.Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
+        }
     }
 
     private void OnSensorPanelEditorClick(object sender, RoutedEventArgs e)
@@ -2273,9 +2273,7 @@ public partial class MainWindow : Window
         _screenCapture?.Dispose();
         _sensorPanels?.Dispose();
         _cooling?.Dispose();
-#if AETHERMOUSE
         _aetherMouse?.Dispose(); // meldet der Maus sofort Eco statt erst nach dem 5-s-Watchdog
-#endif
         _ = _api?.StopAsync();
         _chromaBridge?.Dispose();
         _ = _chromaRest?.StopAsync();

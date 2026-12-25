@@ -9,9 +9,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>AetherRGB.App</RootNamespace>
     <AssemblyName>AetherRGB</AssemblyName>
-    <Version>0.3.46</Version>
-    <AssemblyVersion>0.3.46.0</AssemblyVersion>
-    <FileVersion>0.3.46.0</FileVersion>
+    <Version>0.3.47</Version>
+    <AssemblyVersion>0.3.47.0</AssemblyVersion>
+    <FileVersion>0.3.47.0</FileVersion>
     <Product>AetherRGB</Product>
     <!-- Bildschirmaufnahme: gemappte DXGI-Textur direkt als Span lesen statt 8 MB pro Bild zu kopieren. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -82,17 +82,16 @@
     <ProjectReference Include="..\AetherRGB.Api\AetherRGB.Api.csproj" />
   </ItemGroup>
 
-  <!-- AetherMouse-Bridge (Funkmaus-Modul, eigenes Assembly, Closed Source): wird nur eingebunden, wenn der
-       AetherMouse-Ordner neben dem AetherRGB-Ordner liegt (/opt/AetherMouse bzw. E:\AetherMouse) oder
-       -p:AetherMouseBridgeProject=<Pfad zur AetherMouse.Bridge.csproj> gesetzt ist. Ohne ihn baut AetherRGB
-       unverändert, der Menüpunkt bleibt ausgeblendet. -->
-  <PropertyGroup>
-    <AetherMouseBridgeProject Condition="'$(AetherMouseBridgeProject)' == '' And Exists('$(MSBuildThisFileDirectory)..\..\..\..\AetherMouse\host\aetherrgb_bridge\src\AetherMouse.Bridge\AetherMouse.Bridge.csproj')">$(MSBuildThisFileDirectory)..\..\..\..\AetherMouse\host\aetherrgb_bridge\src\AetherMouse.Bridge\AetherMouse.Bridge.csproj</AetherMouseBridgeProject>
-    <AetherMouseBridgeProject Condition="'$(AetherMouseBridgeProject)' == '' And Exists('$(MSBuildThisFileDirectory)..\..\..\AetherMouse\host\aetherrgb_bridge\src\AetherMouse.Bridge\AetherMouse.Bridge.csproj')">$(MSBuildThisFileDirectory)..\..\..\AetherMouse\host\aetherrgb_bridge\src\AetherMouse.Bridge\AetherMouse.Bridge.csproj</AetherMouseBridgeProject>
-    <DefineConstants Condition="'$(AetherMouseBridgeProject)' != ''">$(DefineConstants);AETHERMOUSE</DefineConstants>
-  </PropertyGroup>
-  <ItemGroup Condition="'$(AetherMouseBridgeProject)' != ''">
-    <ProjectReference Include="$(AetherMouseBridgeProject)" />
+  <!-- AetherMouse-Bridge (Funkmaus-Modul, Closed Source): fester Bestandteil von AetherRGB. Die beiden DLLs liegen
+       fertig gebaut in lib/AetherMouse und werden aus dem AetherMouse-Projekt mit update-aetherrgb.sh aktualisiert. -->
+  <ItemGroup>
+    <Reference Include="AetherMouse.Bridge">
+      <HintPath>..\..\lib\AetherMouse\AetherMouse.Bridge.dll</HintPath>
+    </Reference>
+    <Reference Include="AetherMouse.Bridge.Core">
+      <HintPath>..\..\lib\AetherMouse\AetherMouse.Bridge.Core.dll</HintPath>
+    </Reference>
+    <!-- Ihre Abhängigkeiten HidSharp und System.Management bringt AetherRGB über Provider/LibreHardwareMonitor schon mit. -->
   </ItemGroup>
 
 </Project>
