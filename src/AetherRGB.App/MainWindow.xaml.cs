@@ -67,6 +67,9 @@ public partial class MainWindow : Window
     private GameProfileWatcher? _gameProfileWatcher;
     private SensorPanelService? _sensorPanels;
     private CoolingService? _cooling;
+#if AETHERMOUSE
+    private AetherMouse.Bridge.AetherMouseService? _aetherMouse;
+#endif
     private readonly System.Windows.Threading.DispatcherTimer _screenStatusTimer = new() { Interval = TimeSpan.FromSeconds(1) };
 
     /// <summary>Prüft im Hintergrund regelmäßig erneut auf neue Geräte (z. B. einen gerade
@@ -141,6 +144,7 @@ public partial class MainWindow : Window
         InitializeScreenSync();
         InitializeSensorPanels();
         InitializeCooling();
+        InitializeAetherMouse();
 
         InitializeProfiles();
         EffectsPanel.LogMessage += Log;
@@ -309,17 +313,19 @@ public partial class MainWindow : Window
 
     private void OnNavClick(object sender, RoutedEventArgs e)
     {
-        foreach (var btn in new[] { NavDevicesButton, NavEffectsButton, NavKeyboardsButton, NavSettingsButton })
+        foreach (var btn in new[] { NavDevicesButton, NavEffectsButton, NavKeyboardsButton, NavMouseButton, NavSettingsButton })
             btn.Tag = null;
 
         PageDevices.Visibility = Visibility.Collapsed;
         PageEffects.Visibility = Visibility.Collapsed;
         PageKeyboards.Visibility = Visibility.Collapsed;
+        PageMouse.Visibility = Visibility.Collapsed;
         PageSettings.Visibility = Visibility.Collapsed;
 
         if (sender == NavDevicesButton) { PageDevices.Visibility = Visibility.Visible; NavDevicesButton.Tag = "Active"; }
         else if (sender == NavEffectsButton) { PageEffects.Visibility = Visibility.Visible; NavEffectsButton.Tag = "Active"; }
         else if (sender == NavKeyboardsButton) { PageKeyboards.Visibility = Visibility.Visible; NavKeyboardsButton.Tag = "Active"; }
+        else if (sender == NavMouseButton) { PageMouse.Visibility = Visibility.Visible; NavMouseButton.Tag = "Active"; }
         else if (sender == NavSettingsButton) { PageSettings.Visibility = Visibility.Visible; NavSettingsButton.Tag = "Active"; }
     }
 
@@ -1005,6 +1011,23 @@ public partial class MainWindow : Window
             return;
         }
         _cooling.OpenWindow(this);
+    }
+
+    // ===================== AetherMouse (optionales Bridge-Assembly) =====================
+
+    private void InitializeAetherMouse()
+    {
+#if AETHERMOUSE
+        try
+        {
+            _aetherMouse = new AetherMouse.Bridge.AetherMouseService();
+            _aetherMouse.LogMessage += (level, message) => Log(message, (LogLevel)(int)level);
+            _aetherMouse.Initialize();
+            MousePageHost.Content = _aetherMouse.CreateView();
+            NavMouseButton.Visibility = Visibility.Visible;
+        }
+        catch (Exception ex) { Log("AetherMouse konnte nicht gestartet werden: " + ExceptionText.Describe(ex), LogLevel.Error); }
+#endif
     }
 
     private void OnSensorPanelEditorClick(object sender, RoutedEventArgs e)
@@ -2250,6 +2273,9 @@ public partial class MainWindow : Window
         _screenCapture?.Dispose();
         _sensorPanels?.Dispose();
         _cooling?.Dispose();
+#if AETHERMOUSE
+        _aetherMouse?.Dispose(); // meldet der Maus sofort Eco statt erst nach dem 5-s-Watchdog
+#endif
         _ = _api?.StopAsync();
         _chromaBridge?.Dispose();
         _ = _chromaRest?.StopAsync();

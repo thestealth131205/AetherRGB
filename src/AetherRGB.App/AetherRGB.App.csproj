@@ -9,9 +9,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>AetherRGB.App</RootNamespace>
     <AssemblyName>AetherRGB</AssemblyName>
-    <Version>0.3.45</Version>
-    <AssemblyVersion>0.3.45.0</AssemblyVersion>
-    <FileVersion>0.3.45.0</FileVersion>
+    <Version>0.3.46</Version>
+    <AssemblyVersion>0.3.46.0</AssemblyVersion>
+    <FileVersion>0.3.46.0</FileVersion>
     <Product>AetherRGB</Product>
     <!-- Bildschirmaufnahme: gemappte DXGI-Textur direkt als Span lesen statt 8 MB pro Bild zu kopieren. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -80,6 +80,19 @@
     <ProjectReference Include="..\AetherRGB.Providers.FanBus\AetherRGB.Providers.FanBus.csproj" />
     <ProjectReference Include="..\AetherRGB.Providers.EneSmbus\AetherRGB.Providers.EneSmbus.csproj" />
     <ProjectReference Include="..\AetherRGB.Api\AetherRGB.Api.csproj" />
+  </ItemGroup>
+
+  <!-- AetherMouse-Bridge (Funkmaus-Modul, eigenes Assembly, Closed Source): wird nur eingebunden, wenn der
+       AetherMouse-Ordner neben dem AetherRGB-Ordner liegt (/opt/AetherMouse bzw. E:\AetherMouse) oder
+       -p:AetherMouseBridgeProject=<Pfad zur AetherMouse.Bridge.csproj> gesetzt ist. Ohne ihn baut AetherRGB
+       unverändert, der Menüpunkt bleibt ausgeblendet. -->
+  <PropertyGroup>
+    <AetherMouseBridgeProject Condition="'$(AetherMouseBridgeProject)' == '' And Exists('$(MSBuildThisFileDirectory)..\..\..\..\AetherMouse\host\aetherrgb_bridge\src\AetherMouse.Bridge\AetherMouse.Bridge.csproj')">$(MSBuildThisFileDirectory)..\..\..\..\AetherMouse\host\aetherrgb_bridge\src\AetherMouse.Bridge\AetherMouse.Bridge.csproj</AetherMouseBridgeProject>
+    <AetherMouseBridgeProject Condition="'$(AetherMouseBridgeProject)' == '' And Exists('$(MSBuildThisFileDirectory)..\..\..\AetherMouse\host\aetherrgb_bridge\src\AetherMouse.Bridge\AetherMouse.Bridge.csproj')">$(MSBuildThisFileDirectory)..\..\..\AetherMouse\host\aetherrgb_bridge\src\AetherMouse.Bridge\AetherMouse.Bridge.csproj</AetherMouseBridgeProject>
+    <DefineConstants Condition="'$(AetherMouseBridgeProject)' != ''">$(DefineConstants);AETHERMOUSE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(AetherMouseBridgeProject)' != ''">
+    <ProjectReference Include="$(AetherMouseBridgeProject)" />
   </ItemGroup>
 
 </Project>
