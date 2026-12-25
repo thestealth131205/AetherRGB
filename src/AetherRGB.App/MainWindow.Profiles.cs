@@ -165,7 +165,7 @@ public partial class MainWindow
             return;
         }
         if (!IsVisible) RestoreFromTray();
-        _profileManager = new ProfileManagerWindow(_profiles, EffectsPanel, _hotkeys, select) { Owner = this };
+        _profileManager = new ProfileManagerWindow(_profiles, EffectsPanel, _hotkeys, select, AetherMouseHotkeyOwner) { Owner = this };
         _profileManager.Closed += (_, _) => _profileManager = null;
         _profileManager.Show();
     }

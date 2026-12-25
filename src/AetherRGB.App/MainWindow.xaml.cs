@@ -482,6 +482,10 @@ public partial class MainWindow : Window
             _zuoyaProvider = new ZuoyaX51DeviceProvider(_zuoyaStore) { MaxFps = _config.ZuoyaX51.MaxFps };
             _registry.Register(_zuoyaProvider);
         }
+
+        // AetherMouse: Beleuchtung der Maus über die Bridge (gibt es nur, wenn die Bridge eingeschaltet ist)
+        if (_aetherMouse is not null)
+            _registry.Register(new AetherMouseDeviceProvider(_aetherMouse));
         KeyboardsPanel?.Attach(_zuoyaStore, _zuoyaProvider, _config.ZuoyaX51.Enabled);
 
         _ = _api?.StopAsync();
@@ -1013,14 +1017,26 @@ public partial class MainWindow : Window
 
     // ===================== AetherMouse (Bridge-Assembly) =====================
 
+    /// <summary>Für die Profilverwaltung: Belegt die AetherMouse-Makroaufnahme dieses Kürzel?</summary>
+    private string? AetherMouseHotkeyOwner(ProfileHotkey hotkey) =>
+        _aetherMouse?.MacroHotkeyKey == (hotkey.Modifiers, hotkey.VirtualKey) ? "die AetherMouse-Makroaufnahme" : null;
+
     private void InitializeAetherMouse()
     {
         try
         {
             _aetherMouse = new AetherMouse.Bridge.AetherMouseService();
             _aetherMouse.LogMessage += (level, message) => Log(message, (LogLevel)(int)level);
+            // Aufnahme-Kürzel und Profil-Kürzel dürfen sich nicht überschneiden: der Hook in GlobalHotkeys würde es
+            // sonst abfangen, bevor die Makro-Aufnahme es sieht.
+            _aetherMouse.HotkeyInUse = (mods, vk) => _profiles?.HotkeyUsedBy(new ProfileHotkey(mods, vk), null);
             _aetherMouse.Initialize();
             MousePageHost.Content = _aetherMouse.CreateView();
+            // LED-Form auf der Effekt-Fläche: die echten Positionen unter der Wabenschale, solange der Nutzer keine
+            // eigene Form festgelegt hat (nicht gespeichert — eine eigene Form im LED-Editor hat Vorrang).
+            if (!_shapes.HasCustom(AetherMouseDeviceProvider.DeviceId, 0) &&
+                AetherMouse.Bridge.AetherMouseService.LedMatrixPoints(LedShape.MatrixSize) is { } points)
+                _shapes.Set(AetherMouseDeviceProvider.DeviceId, 0, LedShape.FromPoints(points.Select(p => new LedPoint(p.X, p.Y)).ToList()));
         }
         catch (Exception ex)
         {

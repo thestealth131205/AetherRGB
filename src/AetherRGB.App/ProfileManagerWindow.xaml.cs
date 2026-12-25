@@ -14,14 +14,18 @@ public partial class ProfileManagerWindow : Window
     private readonly LightingProfileStore _store;
     private readonly EffectsView _effects;
     private readonly GlobalHotkeys? _hotkeys;
+    private readonly Func<ProfileHotkey, string?>? _usedElsewhere;
     private bool _suppress;
 
-    public ProfileManagerWindow(LightingProfileStore store, EffectsView effects, GlobalHotkeys? hotkeys, LightingProfile? select)
+    /// <param name="usedElsewhere">Kürzel, die außerhalb der Profile belegt sind (z. B. die AetherMouse-Makroaufnahme).</param>
+    public ProfileManagerWindow(LightingProfileStore store, EffectsView effects, GlobalHotkeys? hotkeys, LightingProfile? select,
+        Func<ProfileHotkey, string?>? usedElsewhere = null)
     {
         InitializeComponent();
         _store = store;
         _effects = effects;
         _hotkeys = hotkeys;
+        _usedElsewhere = usedElsewhere;
 
         SetupHotkeyBox(HotkeyBox, HotkeyStatus,
             () => Selected?.Hotkey, k => { if (Selected is { } p) p.Hotkey = k; }, () => Selected);
@@ -154,7 +158,7 @@ public partial class ProfileManagerWindow : Window
                 status.Text = $"{GlobalHotkeys.Format(hotkey)} geht nicht: Bitte mit Strg, Alt oder Win kombinieren — sonst löst die Taste im Spiel mit aus.";
                 return;
             }
-            if (_store.HotkeyUsedBy(hotkey, owner()) is { } usedBy)
+            if ((_store.HotkeyUsedBy(hotkey, owner()) ?? _usedElsewhere?.Invoke(hotkey)) is { } usedBy)
             {
                 status.Text = $"{GlobalHotkeys.Format(hotkey)} ist schon für {usedBy} vergeben.";
                 return;
