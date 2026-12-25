@@ -1030,6 +1030,9 @@ public partial class MainWindow : Window
             // Aufnahme-Kürzel und Profil-Kürzel dürfen sich nicht überschneiden: der Hook in GlobalHotkeys würde es
             // sonst abfangen, bevor die Makro-Aufnahme es sieht.
             _aetherMouse.HotkeyInUse = (mods, vk) => _profiles?.HotkeyUsedBy(new ProfileHotkey(mods, vk), null);
+            // Maus verbunden oder weg: gleich neu suchen, damit sie unter „Effekte & Layout“ erscheint bzw. verschwindet
+            // (sonst erst mit der Hintergrundsuche, und die läuft nur, solange ein Provider fehlt).
+            _aetherMouse.MouseConnectionChanged += _ => Dispatcher.BeginInvoke(OnAetherMouseConnectionChanged);
             _aetherMouse.Initialize();
             MousePageHost.Content = _aetherMouse.CreateView();
             // LED-Form auf der Effekt-Fläche: die echten Positionen unter der Wabenschale, solange der Nutzer keine
@@ -1044,6 +1047,33 @@ public partial class MainWindow : Window
             Log(text, LogLevel.Error);
             MousePageHost.Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
         }
+    }
+
+    private bool _aetherMouseRefreshPending;
+    private bool _aetherMouseRefreshRunning;
+
+    /// <summary>Läuft auf dem UI-Thread. Mehrere Wechsel kurz hintereinander ergeben höchstens eine weitere Suche; eine
+    /// gerade laufende Suche (z. B. „Geräte suchen“) wird erst abgewartet.</summary>
+    private async void OnAetherMouseConnectionChanged()
+    {
+        if (_isExiting || _registry.Providers.Count == 0) return;
+        _aetherMouseRefreshPending = true;
+        if (_aetherMouseRefreshRunning) return; // die laufende Schleife übernimmt es
+        _aetherMouseRefreshRunning = true;
+        try
+        {
+            while (_aetherMouseRefreshPending && !_isExiting)
+            {
+                while (_refreshing) await Task.Delay(200);
+                _aetherMouseRefreshPending = false;
+                Log(_aetherMouse?.MouseConnected == true
+                    ? "AetherMouse verbunden — sie erscheint als RGB-Gerät unter „Effekte & Layout“."
+                    : "AetherMouse getrennt — Gerät aus der Geräteliste entfernt.", LogLevel.Info);
+                try { await ConnectAndRefreshAsync(); }
+                catch (Exception ex) { Log("Gerätesuche nach AetherMouse-Verbindung fehlgeschlagen: " + ExceptionText.Describe(ex), LogLevel.Debug); }
+            }
+        }
+        finally { _aetherMouseRefreshRunning = false; }
     }
 
     private void OnSensorPanelEditorClick(object sender, RoutedEventArgs e)

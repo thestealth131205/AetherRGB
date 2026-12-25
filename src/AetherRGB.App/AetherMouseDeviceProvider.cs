@@ -5,7 +5,8 @@ namespace AetherRGB.App;
 
 /// <summary>Die RGB-Beleuchtung der AetherMouse als normales Gerät für die Effekt-Engine: sechs WS2812B unter der
 /// Wabenschale, eine Zone. Die Farben gehen über die AetherMouse-Bridge (eigene DLL) per Vendor-HID an den Dongle und
-/// von dort per Funk an die Maus; die Seite „Maus“ zeigt sie live an den echten LED-Positionen.</summary>
+/// von dort per Funk an die Maus; die Seite „Maus“ zeigt sie live an den echten LED-Positionen. Spielt die Maus eines
+/// ihrer eigenen Beleuchtungsprofile (Tab „RGB“), zeigt sie diese Farben nicht.</summary>
 internal sealed class AetherMouseDeviceProvider : IDeviceProvider
 {
     public const string DeviceId = "aethermouse:mouse";
@@ -17,15 +18,16 @@ internal sealed class AetherMouseDeviceProvider : IDeviceProvider
 
     public string ProviderId => "aethermouse";
 
-    /// <summary>Solange die Bridge eingeschaltet ist, gibt es das Gerät — auch ohne Dongle, damit es auf der
-    /// Effekt-Fläche bleibt; gesendet wird, sobald der Dongle steckt.</summary>
-    public bool IsConnected => _service.LightingAvailable;
+    /// <summary>Das Gerät gibt es, sobald die Maus über den Dongle verbunden ist (schläft sie nur, bleibt es). Ohne Dongle
+    /// oder mit ausgeschalteter Bridge verschwindet es aus der Geräteliste; eine Platzierung auf der Effekt-Fläche bleibt
+    /// erhalten und wird wieder benutzt, sobald die Maus zurück ist.</summary>
+    public bool IsConnected => _service.MouseConnected;
 
     public Task ConnectAsync(CancellationToken ct = default) => Task.CompletedTask;
 
     public Task<IReadOnlyList<RgbDevice>> GetDevicesAsync(CancellationToken ct = default)
     {
-        if (!_service.LightingAvailable)
+        if (!_service.MouseConnected)
             return Task.FromResult<IReadOnlyList<RgbDevice>>(Array.Empty<RgbDevice>());
         var device = new RgbDevice
         {
@@ -33,7 +35,7 @@ internal sealed class AetherMouseDeviceProvider : IDeviceProvider
             Name = "AetherMouse",
             Vendor = DeviceVendor.Generic,
             Zones = new[] { new LedZone { Index = 0, Name = "Beleuchtung", LedCount = AetherMouse.Bridge.AetherMouseService.LedCount } },
-            IsOnline = _service.DongleConnected,
+            IsOnline = true,
         };
         return Task.FromResult<IReadOnlyList<RgbDevice>>(new[] { device });
     }
