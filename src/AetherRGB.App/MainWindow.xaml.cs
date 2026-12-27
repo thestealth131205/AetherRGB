@@ -39,6 +39,7 @@ using AetherRGB.Providers.AsRockSmbus;
 using AetherRGB.Providers.FanBus;
 using AetherRGB.Providers.EneSmbus;
 using AetherRGB.Providers.ZuoyaX51;
+using AetherRGB.Providers.ThinkPad;
 using AetherRGB.Providers.Wled;
 
 namespace AetherRGB.App;
@@ -483,6 +484,9 @@ public partial class MainWindow : Window
             _registry.Register(_zuoyaProvider);
         }
 
+        if (_config.ThinkPadBacklight.Enabled)
+            _registry.Register(new ThinkPadBacklightDeviceProvider());
+
         // AetherMouse: Beleuchtung der Maus über die Bridge (gibt es nur, wenn die Bridge eingeschaltet ist)
         if (_aetherMouse is not null)
             _registry.Register(new AetherMouseDeviceProvider(_aetherMouse));
@@ -626,6 +630,8 @@ public partial class MainWindow : Window
                 VendorIdOverride = _config.Redragon.VendorIdOverride,
                 ProductIdOverride = _config.Redragon.ProductIdOverride
             }),
+        new("thinkpad", "ThinkPad-Tastaturbeleuchtung", true, () => _config.ThinkPadBacklight.Enabled, () => _config.ThinkPadBacklight.Enabled = true,
+            () => new ThinkPadBacklightDeviceProvider()),
         new("zuoyax51", "Zuoya-X51-Tastatur", true, () => _config.ZuoyaX51.Enabled, () => _config.ZuoyaX51.Enabled = true,
             () => new ZuoyaX51DeviceProvider(_zuoyaStore) { MaxFps = _config.ZuoyaX51.MaxFps }),
         new("openrgb", "OpenRGB-Server", false, () => _config.OpenRgb.Enabled, () => _config.OpenRgb.Enabled = true,
@@ -750,6 +756,7 @@ public partial class MainWindow : Window
         ArcticEnabledCheck.IsChecked = _config.Arctic.Enabled;
         AmdWraithPrismEnabledCheck.IsChecked = _config.AmdWraithPrism.Enabled;
         MsiMonitorEnabledCheck.IsChecked = _config.MsiMonitor.Enabled;
+        ThinkPadEnabledCheck.IsChecked = _config.ThinkPadBacklight.Enabled;
         AsusLegacyUsbEnabledCheck.IsChecked = _config.AsusLegacyUsb.Enabled;
         AsusAuraCoreEnabledCheck.IsChecked = _config.AsusAuraCore.Enabled;
         AsusAuraUsbEnabledCheck.IsChecked = _config.AsusAuraUsb.Enabled;
@@ -840,6 +847,7 @@ public partial class MainWindow : Window
         _config.Arctic.Enabled = ArcticEnabledCheck.IsChecked == true;
         _config.AmdWraithPrism.Enabled = AmdWraithPrismEnabledCheck.IsChecked == true;
         _config.MsiMonitor.Enabled = MsiMonitorEnabledCheck.IsChecked == true;
+        _config.ThinkPadBacklight.Enabled = ThinkPadEnabledCheck.IsChecked == true;
         _config.AsusLegacyUsb.Enabled = AsusLegacyUsbEnabledCheck.IsChecked == true;
         _config.AsusAuraCore.Enabled = AsusAuraCoreEnabledCheck.IsChecked == true;
         _config.AsusAuraUsb.Enabled = AsusAuraUsbEnabledCheck.IsChecked == true;

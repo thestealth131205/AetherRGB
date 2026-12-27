@@ -73,6 +73,10 @@ auf eine Fläche legen, für ein sekundäres USB-Display wie das 5"-Panel von LC
     gleichmäßig bleibt. Belegt die LED-Anordnung nur einen Teil eines JRAINBOW-Headers, werden nur diese LEDs gesendet.
   - **Eigene Variante (direkt per USB/HID)**: ohne MSI Center und ohne DLL, experimentell
     (vorher MSI Center beenden und den sicheren Einzel-LED-Test machen).
+- **ThinkPad-Tastaturbeleuchtung** (entwickelt am T490s): über den Lenovo-Energieverwaltungstreiber
+  `\\.\IBMPmDrv` (nicht dokumentierte Schnittstelle, nach
+  [auto-backlight-for-thinkpad](https://github.com/pspatel321/auto-backlight-for-thinkpad)). Die Beleuchtung ist weiß:
+  Aus der Effektfarbe zählt nur die Helligkeit (aus, schwach, hell). „Geräte suchen“ schaltet sie bei Fund ein.
 - **Redragon-Mäuse** (z. B. M914, experimentell, Einstellungen → Redragon-Maus): eigenes, nicht
   offiziell dokumentiertes USB-HID-Protokoll, weil OpenRGB die M914 nicht bestätigt unterstützt — nach
   dem Muster, das Community-Projekte (z. B. [dokutan/mouse_m908](https://github.com/dokutan/mouse_m908))
@@ -276,6 +280,7 @@ AetherRGB.Providers.Wled        WLED-Geräte via UDP-Echtzeit + JSON-API
 AetherRGB.Providers.HomeAssistant  Home-Assistant-Lichter als Ziel UND als Quelle
 AetherRGB.Providers.MsiMysticLight MSI-RGB via offiziellem Mystic Light SDK oder direkt per USB/HID
 AetherRGB.Providers.Redragon    Redragon-Mäuse (z. B. M914) via eigenes, unverifiziertes USB/HID-Protokoll
+AetherRGB.Providers.ThinkPad    ThinkPad-Tastaturbeleuchtung via Lenovo-Treiber IBMPmDrv
 AetherRGB.Providers.Nollie      Nollie-ARGB-Hubs (1-32 Kanäle) via eigenes USB/HID-Protokoll, portiert aus OpenRGB
 AetherRGB.Providers.AsRockPolychrome  ASRock-Polychrome-USB-Mainboards via eigenes USB/HID-Protokoll, portiert aus OpenRGB
 AetherRGB.Api                   Lokale REST-API (nur 127.0.0.1) und Chroma-REST-Nachbau (localhost:54235)

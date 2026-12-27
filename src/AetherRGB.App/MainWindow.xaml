@@ -287,6 +287,15 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- ThinkPad-Tastaturbeleuchtung -->
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <CheckBox x:Name="ThinkPadEnabledCheck" Content="ThinkPad-Tastaturbeleuchtung" FontWeight="SemiBold" />
+                                <TextBlock Text="Schaltet die Beleuchtung über den Lenovo-Energieverwaltungstreiber (IBMPmDrv). Sie ist weiß: Aus der Effektfarbe zählt nur die Helligkeit (aus, schwach, hell). Solange ein Effekt läuft, wird eine Änderung mit Fn+Leertaste nach wenigen Sekunden überschrieben. Am ThinkPad T490s entwickelt."
+                                           Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Border>
+
                         <!-- ASUS Legacy USB (Strix Claw / Sagaris / Cerberus) -->
                         <Border Style="{StaticResource Card}">
                             <StackPanel>

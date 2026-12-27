@@ -239,6 +239,13 @@ public sealed class MsiMonitorConfig
     public bool Enabled { get; set; }
 }
 
+/// <summary>Tastaturbeleuchtung von ThinkPads über den Lenovo-Treiber IBMPmDrv. Standardmäßig aus,
+/// „Geräte suchen“ schaltet sie bei Fund ein.</summary>
+public sealed class ThinkPadBacklightConfig
+{
+    public bool Enabled { get; set; }
+}
+
 /// <summary>Ältere ASUS-Peripherie ohne Mystic-Light/Aura-Sync (Strix-Claw-Maus, Sagaris-GK1100-,
 /// Cerberus-Mech-Tastatur), ohne OpenRGB. Protokolle 1:1 aus dem quelloffenen OpenRGB-Treiber
 /// übernommen (siehe <see cref="AetherRGB.Providers.AsusLegacyUsb.AsusLegacyUsbDeviceProvider"/>).
@@ -434,6 +441,7 @@ public sealed class AppConfig
     public ArcticConfig Arctic { get; set; } = new();
     public AmdWraithPrismConfig AmdWraithPrism { get; set; } = new();
     public MsiMonitorConfig MsiMonitor { get; set; } = new();
+    public ThinkPadBacklightConfig ThinkPadBacklight { get; set; } = new();
     public AsusLegacyUsbConfig AsusLegacyUsb { get; set; } = new();
     public AsusAuraCoreConfig AsusAuraCore { get; set; } = new();
     public AsusAuraUsbConfig AsusAuraUsb { get; set; } = new();
