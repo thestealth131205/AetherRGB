@@ -289,6 +289,8 @@ public sealed partial class CoolingWindow : Window
         }
         Persist();
 
+        LogMessage?.Invoke("Kühlung: Kalibrierung misst die Kühlwirkung anhand von: " + _service.DescribeBoardTempSource() + ".", LogLevel.Info);
+
         CalibrateButton.IsEnabled = false;
         RefreshButton.IsEnabled = false;
         CalibrationBar.Visibility = Visibility.Visible;

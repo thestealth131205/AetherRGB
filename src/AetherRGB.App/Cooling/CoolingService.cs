@@ -67,9 +67,32 @@ public sealed class CoolingService : IDisposable
 
     public void SetPercent(string fanId, int percent) => _source?.SetPercent(fanId, percent);
 
+    /// <summary>Hält die automatische Kurven-Nachregelung an, solange ein Aufrufer (Kalibrierung, Identifizieren-
+    /// Dialog) Lüfter selbst auf feste Werte setzt — sonst schiebt der Hintergrund-Thread (<see cref="CoolingController"/>)
+    /// jeden manuell gesetzten Wert binnen des nächsten Takts wieder in Richtung Kurve zurück, bevor er überhaupt
+    /// sichtbar/hörbar wird. Rückgabewert freigeben (<c>Dispose()</c> bzw. <c>using</c>), sobald die manuelle
+    /// Steuerung beendet ist, damit die normale Regelung wieder übernimmt.</summary>
+    public IDisposable SuspendRegulation()
+    {
+        _controller?.Suspend();
+        return new Unsuspender(_controller);
+    }
+
+    private sealed class Unsuspender(CoolingController? controller) : IDisposable
+    {
+        private bool _disposed;
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            controller?.Resume();
+        }
+    }
+
     public async Task<FanCalibrationResult> CalibrateAsync(IProgress<CalibrationProgress>? progress, CancellationToken ct)
     {
         if (_source is null) throw new InvalidOperationException("Kühlung ist nicht verbunden.");
+        using var _ = SuspendRegulation();
         var calibrator = new FanCalibrator(_source, ReadCpuTemp, ReadBoardTemp);
         return await calibrator.RunAsync(_config().Fans, progress, ct);
     }
@@ -81,14 +104,51 @@ public sealed class CoolingService : IDisposable
         return r?.Value ?? throw new InvalidOperationException("Keine CPU-Temperatur gefunden.");
     }
 
+    /// <summary>Temperatur, an der die Kalibrierung den Effekt der Lüfter misst — bewusst NICHT die CPU-Temperatur
+    /// als Rückfalllösung, weil der CPU-Lüfter während der gesamten Kalibrierung weiterläuft und CPU-Last sich
+    /// kaum durch Gehäuse-/Radiatorlüfter beeinflussen lässt. Reihenfolge: eigener Board-/Gehäusesensor, sonst
+    /// Chipsatz/VRM (die auch von Gehäuseluftstrom abhängen), sonst GPU (reagiert ebenfalls auf Gehäuseluftstrom,
+    /// hat aber keinen eigenen, von der Kalibrierung mitgeregelten Lüfter), erst zuletzt die CPU-Temperatur.</summary>
     private double ReadBoardTemp()
     {
-        var r = _hub.Snapshot.Values.FirstOrDefault(v =>
-            v.IsNumeric && v.Group == SensorGroups.Temperature &&
-            (v.Name.Contains("Mainboard", StringComparison.OrdinalIgnoreCase) ||
-             v.Name.Contains("Motherboard", StringComparison.OrdinalIgnoreCase) ||
-             v.Name.Contains("System", StringComparison.OrdinalIgnoreCase)));
-        return r?.Value ?? ReadCpuTemp(); // kein eigener Gehäusesensor -> CPU-Temperatur als Näherung
+        var all = _hub.Snapshot.Values.Where(v => v.IsNumeric && v.Group == SensorGroups.Temperature).ToList();
+        var board = all.FirstOrDefault(v =>
+            v.Name.Contains("Mainboard", StringComparison.OrdinalIgnoreCase) ||
+            v.Name.Contains("Motherboard", StringComparison.OrdinalIgnoreCase) ||
+            v.Name.Contains("System", StringComparison.OrdinalIgnoreCase));
+        if (board is not null) return board.Value!.Value;
+
+        var chipset = all.FirstOrDefault(v =>
+            v.Name.Contains("Chipset", StringComparison.OrdinalIgnoreCase) ||
+            v.Name.Contains("PCH", StringComparison.OrdinalIgnoreCase) ||
+            v.Name.Contains("VRM", StringComparison.OrdinalIgnoreCase));
+        if (chipset is not null) return chipset.Value!.Value;
+
+        var gpu = all.FirstOrDefault(v => v.Group == SensorGroups.Temperature && v.Name.Contains("GPU", StringComparison.OrdinalIgnoreCase));
+        if (gpu is not null) return gpu.Value!.Value;
+
+        return ReadCpuTemp();
+    }
+
+    /// <summary>Name des Sensors, den <see cref="ReadBoardTemp"/> aktuell tatsächlich verwenden würde — fürs
+    /// Log vor dem Kalibrierungsstart, damit sichtbar ist, falls mangels Board-/Chipsatz-/GPU-Sensor auf die
+    /// unzuverlässige CPU-Temperatur zurückgefallen werden muss.</summary>
+    public string DescribeBoardTempSource()
+    {
+        var all = _hub.Snapshot.Values.Where(v => v.IsNumeric && v.Group == SensorGroups.Temperature).ToList();
+        var board = all.FirstOrDefault(v =>
+            v.Name.Contains("Mainboard", StringComparison.OrdinalIgnoreCase) ||
+            v.Name.Contains("Motherboard", StringComparison.OrdinalIgnoreCase) ||
+            v.Name.Contains("System", StringComparison.OrdinalIgnoreCase));
+        if (board is not null) return board.Name;
+        var chipset = all.FirstOrDefault(v =>
+            v.Name.Contains("Chipset", StringComparison.OrdinalIgnoreCase) ||
+            v.Name.Contains("PCH", StringComparison.OrdinalIgnoreCase) ||
+            v.Name.Contains("VRM", StringComparison.OrdinalIgnoreCase));
+        if (chipset is not null) return chipset.Name;
+        var gpu = all.FirstOrDefault(v => v.Name.Contains("GPU", StringComparison.OrdinalIgnoreCase));
+        if (gpu is not null) return gpu.Name;
+        return "CPU-Temperatur (kein Board-/Chipsatz-/GPU-Sensor gefunden — Ergebnis ist weniger zuverlässig)";
     }
 
     /// <summary>Nach dem Speichern der Einstellungen: Regler sofort neu takten lassen.</summary>

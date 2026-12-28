@@ -26,6 +26,7 @@ public sealed class CoolingController : IDisposable
     private readonly AutoResetEvent _wake = new(false);
     private Thread? _thread;
     private volatile bool _stop;
+    private volatile int _suspendCount;
     private DateTime? _gpuHighLoadSinceUtc;
     private bool _gpuBoostLogged;
 
@@ -52,12 +53,30 @@ public sealed class CoolingController : IDisposable
 
     public void Nudge() => _wake.Set();
 
+    /// <summary>Hält die automatische Nachregelung an — während ein Dialog/die Kalibrierung Lüfter manuell
+    /// auf einen bestimmten Wert setzt, darf der Hintergrund-Thread diesen Wert nicht gleich wieder in Richtung
+    /// Kurve zurückschieben. Zählt Verschachtelungen (mehrere Aufrufer gleichzeitig), erst beim letzten
+    /// <see cref="Resume"/> läuft die Regelung wieder an. <see cref="_currentPercent"/> wird beim Fortsetzen
+    /// verworfen, damit der nächste Takt vom tatsächlich zuletzt gesetzten Wert aus sanft nachregelt, statt
+    /// vom veralteten Stand vor der Unterbrechung.</summary>
+    public void Suspend() => Interlocked.Increment(ref _suspendCount);
+
+    public void Resume()
+    {
+        if (Interlocked.Decrement(ref _suspendCount) <= 0)
+        {
+            Interlocked.Exchange(ref _suspendCount, 0);
+            lock (_currentPercent) _currentPercent.Clear();
+            Nudge();
+        }
+    }
+
     private void Run()
     {
         while (!_stop)
         {
             var cfg = _config();
-            if (!cfg.Enabled)
+            if (!cfg.Enabled || _suspendCount > 0)
             {
                 _wake.WaitOne(1000);
                 continue;

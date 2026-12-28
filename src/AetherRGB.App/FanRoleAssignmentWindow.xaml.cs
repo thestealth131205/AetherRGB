@@ -29,6 +29,8 @@ public sealed partial class FanRoleAssignmentWindow : Window
     private FanRow? _identifying;
     private bool _hasCpuFan;
     private bool _closedHandled;
+    private IDisposable? _regulationSuspend;
+    private CancellationTokenSource? _identifyLoopCts;
 
     /// <summary>Rollenzuordnung nach "Weiter" — <c>null</c>, wenn der Dialog mit "Abbrechen" verlassen wurde.</summary>
     public Dictionary<string, FanRole>? Result { get; private set; }
@@ -38,8 +40,11 @@ public sealed partial class FanRoleAssignmentWindow : Window
         InitializeComponent();
         _service = service;
         _config = config;
-        Loaded += (_, _) => LoadFans();
-        Closed += (_, _) => RestoreSafeState();
+        // Solange dieser Dialog offen ist, darf die automatische Kurven-Nachregelung nicht gegen die hier
+        // manuell gesetzten Werte (Identifizieren, sicherer Grundzustand) gegenlaufen — sonst wird jeder
+        // Wert binnen des nächsten Regel-Takts wieder Richtung Kurve zurückgeschoben, bevor er hörbar wird.
+        Loaded += (_, _) => { _regulationSuspend = _service.SuspendRegulation(); LoadFans(); };
+        Closed += (_, _) => { StopIdentifyLoop(); RestoreSafeState(); _regulationSuspend?.Dispose(); _regulationSuspend = null; };
     }
 
     private void LoadFans()
@@ -123,18 +128,48 @@ public sealed partial class FanRoleAssignmentWindow : Window
         if (_identifying is not null && _identifying != row && _identifying.IdentifyToggle is not null)
             _identifying.IdentifyToggle.IsChecked = false; // löst OnIdentifyUnchecked für den vorherigen aus
         _identifying = row;
+        StopIdentifyLoop();
 
         int safeOff = FanCalibrator.SafeOffPercent(_hasCpuFan);
         foreach (var other in _rows)
         {
             if (other.IsCpu) { _service.SetPercent(other.Info.Id, 35); continue; }
-            _service.SetPercent(other.Info.Id, other == row ? 100 : safeOff);
+            if (other == row) continue; // der Zielventilator wird von der Schleife unten angesteuert
+            _service.SetPercent(other.Info.Id, safeOff);
         }
+
+        // Dauerhaft auf 100 % war in der Praxis zu kurz/unauffällig, um den Lüfter zuzuordnen — stattdessen
+        // abwechselnd ganz AUS (gut hörbar, der Lüfter verstummt) und länger auf 100 % (deutlich hochdrehend),
+        // wiederholt, bis der Nutzer "Identifizieren" wieder abwählt.
+        _identifyLoopCts = new CancellationTokenSource();
+        _ = RunIdentifyLoopAsync(row, _identifyLoopCts.Token);
+    }
+
+    private async Task RunIdentifyLoopAsync(FanRow row, CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                _service.SetPercent(row.Info.Id, 0);
+                await Task.Delay(TimeSpan.FromSeconds(2), ct);
+                _service.SetPercent(row.Info.Id, 100);
+                await Task.Delay(TimeSpan.FromSeconds(5), ct);
+            }
+        }
+        catch (TaskCanceledException) { /* Identifizieren wurde abgewählt */ }
+    }
+
+    private void StopIdentifyLoop()
+    {
+        _identifyLoopCts?.Cancel();
+        _identifyLoopCts?.Dispose();
+        _identifyLoopCts = null;
     }
 
     private void OnIdentifyUnchecked(FanRow row)
     {
-        if (_identifying == row) _identifying = null;
+        if (_identifying == row) { _identifying = null; StopIdentifyLoop(); }
         if (_identifying is null) RestoreSafeState();
     }
 
