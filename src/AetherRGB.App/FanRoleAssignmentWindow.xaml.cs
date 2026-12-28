@@ -1,0 +1,169 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using AetherRGB.App.Cooling;
+using AetherRGB.Core.Config;
+using AetherRGB.Core.Cooling;
+
+namespace AetherRGB.App;
+
+/// <summary>Zuordnungs-Dialog vor der Smart-Kalibrierung: der Nutzer weist jedem erkannten Lüfter eine Rolle
+/// zu (Ausblasend/Einblasend/Radiator/Unbekannt) und kann per "Identifizieren" einen Lüfter einzeln auf
+/// 100 % hochfahren, um ihn am Geräusch dem Eintrag in der Liste zuzuordnen. Ein Lüfter, dessen Name/Id "CPU"
+/// enthält, wird automatisch als CPU-Lüfter erkannt und bleibt während der gesamten Kalibrierung auf einem
+/// sicheren Minimum — er taucht hier nur als Hinweistext auf, nicht als Dropdown.</summary>
+public sealed partial class FanRoleAssignmentWindow : Window
+{
+    private sealed class FanRow
+    {
+        public required FanInfo Info { get; init; }
+        public FanRole Role { get; set; }
+        public bool IsCpu { get; set; }
+        public ToggleButton? IdentifyToggle { get; set; }
+        public ComboBox? RoleCombo { get; set; }
+    }
+
+    private readonly CoolingService _service;
+    private readonly CoolingConfig _config;
+    private readonly List<FanRow> _rows = new();
+    private FanRow? _identifying;
+    private bool _hasCpuFan;
+    private bool _closedHandled;
+
+    /// <summary>Rollenzuordnung nach "Weiter" — <c>null</c>, wenn der Dialog mit "Abbrechen" verlassen wurde.</summary>
+    public Dictionary<string, FanRole>? Result { get; private set; }
+
+    public FanRoleAssignmentWindow(CoolingService service, CoolingConfig config)
+    {
+        InitializeComponent();
+        _service = service;
+        _config = config;
+        Loaded += (_, _) => LoadFans();
+        Closed += (_, _) => RestoreSafeState();
+    }
+
+    private void LoadFans()
+    {
+        var fans = _service.Detect().Where(f => f.Controllable).ToList();
+
+        // CPU-Lüfter automatisch erkennen: zuerst anhand einer bereits gespeicherten Rolle, sonst der erste
+        // steuerbare Lüfter, dessen Name/Id "CPU" enthält (fall-insensitiv).
+        var cpuFan = fans.FirstOrDefault(f => _config.Fans.FirstOrDefault(p => p.FanId == f.Id)?.Role == FanRole.Cpu)
+            ?? fans.FirstOrDefault(f => f.Name.Contains("CPU", StringComparison.OrdinalIgnoreCase) || f.Id.Contains("CPU", StringComparison.OrdinalIgnoreCase));
+        _hasCpuFan = cpuFan is not null;
+        NoCpuWarning.Visibility = _hasCpuFan ? Visibility.Collapsed : Visibility.Visible;
+
+        FanRowsPanel.Children.Clear();
+        _rows.Clear();
+        foreach (var fan in fans)
+        {
+            bool isCpu = fan.Id == cpuFan?.Id;
+            var existingRole = _config.Fans.FirstOrDefault(p => p.FanId == fan.Id)?.Role ?? FanRole.Unknown;
+            var row = new FanRow { Info = fan, IsCpu = isCpu, Role = isCpu ? FanRole.Cpu : (existingRole == FanRole.Cpu ? FanRole.Unknown : existingRole) };
+            _rows.Add(row);
+            FanRowsPanel.Children.Add(BuildRow(row));
+        }
+    }
+
+    private UIElement BuildRow(FanRow row)
+    {
+        var border = new Border { Style = (Style)FindResource("Card"), Margin = new Thickness(0, 0, 0, 8) };
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var nameText = new TextBlock { Text = row.Info.Name, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold };
+        Grid.SetColumn(nameText, 0);
+        grid.Children.Add(nameText);
+
+        if (row.IsCpu)
+        {
+            var cpuText = new TextBlock
+            {
+                Text = "CPU-Lüfter — bleibt während der Kalibrierung auf Minimum",
+                Style = (Style)FindResource("MutedText"),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(10, 0, 0, 0),
+            };
+            Grid.SetColumn(cpuText, 1);
+            Grid.SetColumnSpan(cpuText, 2);
+            grid.Children.Add(cpuText);
+        }
+        else
+        {
+            var combo = new ComboBox { Width = 160, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 10, 0) };
+            combo.Items.Add(new ComboBoxItem { Content = "Unbekannt/Übrige", Tag = FanRole.Unknown });
+            combo.Items.Add(new ComboBoxItem { Content = "Einblasend", Tag = FanRole.Intake });
+            combo.Items.Add(new ComboBoxItem { Content = "Ausblasend", Tag = FanRole.Exhaust });
+            combo.Items.Add(new ComboBoxItem { Content = "Radiator", Tag = FanRole.Radiator });
+            combo.SelectedItem = combo.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (FanRole)i.Tag! == row.Role) ?? combo.Items[0];
+            combo.SelectionChanged += (_, _) =>
+            {
+                if (combo.SelectedItem is ComboBoxItem item) row.Role = (FanRole)item.Tag!;
+            };
+            row.RoleCombo = combo;
+            Grid.SetColumn(combo, 1);
+            grid.Children.Add(combo);
+
+            var identify = new ToggleButton { Content = "Identifizieren", Padding = new Thickness(10, 4, 10, 4) };
+            identify.Checked += (_, _) => OnIdentifyChecked(row);
+            identify.Unchecked += (_, _) => OnIdentifyUnchecked(row);
+            row.IdentifyToggle = identify;
+            Grid.SetColumn(identify, 2);
+            grid.Children.Add(identify);
+        }
+
+        border.Child = grid;
+        return border;
+    }
+
+    private void OnIdentifyChecked(FanRow row)
+    {
+        if (_identifying is not null && _identifying != row && _identifying.IdentifyToggle is not null)
+            _identifying.IdentifyToggle.IsChecked = false; // löst OnIdentifyUnchecked für den vorherigen aus
+        _identifying = row;
+
+        int safeOff = FanCalibrator.SafeOffPercent(_hasCpuFan);
+        foreach (var other in _rows)
+        {
+            if (other.IsCpu) { _service.SetPercent(other.Info.Id, 35); continue; }
+            _service.SetPercent(other.Info.Id, other == row ? 100 : safeOff);
+        }
+    }
+
+    private void OnIdentifyUnchecked(FanRow row)
+    {
+        if (_identifying == row) _identifying = null;
+        if (_identifying is null) RestoreSafeState();
+    }
+
+    /// <summary>Setzt alle Lüfter in einen sicheren, nicht-hängenden Zustand zurück — beim Verlassen des
+    /// Dialogs (Weiter, Abbrechen oder Schließen) und sobald "Identifizieren" ohne Nachfolger deaktiviert wird.</summary>
+    private void RestoreSafeState()
+    {
+        if (_closedHandled && !IsLoaded) return;
+        foreach (var row in _rows)
+        {
+            var profile = _config.Fans.FirstOrDefault(p => p.FanId == row.Info.Id);
+            int target = row.IsCpu
+                ? Math.Max(35, profile?.MeasuredMinPercent ?? 35)
+                : Math.Max(50, profile?.MeasuredMinPercent ?? 50);
+            try { _service.SetPercent(row.Info.Id, target); } catch { /* Lüfter evtl. nicht mehr ansprechbar */ }
+        }
+    }
+
+    private void OnContinueClick(object sender, RoutedEventArgs e)
+    {
+        Result = _rows.ToDictionary(r => r.Info.Id, r => r.IsCpu ? FanRole.Cpu : r.Role);
+        _closedHandled = true;
+        DialogResult = true;
+    }
+
+    private void OnCancelClick(object sender, RoutedEventArgs e)
+    {
+        Result = null;
+        _closedHandled = true;
+        DialogResult = false;
+    }
+}

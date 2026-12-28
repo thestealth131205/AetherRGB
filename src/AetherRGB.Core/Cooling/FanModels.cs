@@ -4,6 +4,23 @@ namespace AetherRGB.Core.Cooling;
 /// Neustarts und wird in <see cref="Config.FanProfileConfig"/> gespeichert.</summary>
 public sealed record FanInfo(string Id, string Name, bool Controllable, double? Rpm, int? Percent);
 
+/// <summary>Physische Rolle eines Lüfters, vom Nutzer im Zuordnungs-Dialog vergeben (oder automatisch für den
+/// CPU-Lüfter erkannt). Steuert Reihenfolge und Gewichtung bei der Smart-Kalibrierung, siehe
+/// <see cref="FanCalibrator"/>.</summary>
+public enum FanRole
+{
+    /// <summary>Rolle noch nicht zugewiesen bzw. "Übrige".</summary>
+    Unknown,
+    /// <summary>Führt Frischluft ins Gehäuse.</summary>
+    Intake,
+    /// <summary>Befördert warme Luft aus dem Gehäuse.</summary>
+    Exhaust,
+    /// <summary>Lüfter an einem Radiator (AIO/Custom-Loop).</summary>
+    Radiator,
+    /// <summary>Automatisch erkannter CPU-Lüfter — bleibt während der Kalibrierung immer auf einem sicheren Minimum.</summary>
+    Cpu
+}
+
 /// <summary>Zugriff auf die Lüfter-PWM-Kanäle der Hardware. Implementiert in <c>AetherRGB.App</c> (braucht
 /// Windows/Adminrechte, siehe <c>LibreHardwareMonitorFanSource</c>) — Core bleibt plattformneutral.</summary>
 public interface IFanControlSource : IDisposable

@@ -58,8 +58,9 @@
                         <ComboBox x:Name="ModeCombo" Margin="0,4,0,12" SelectionChanged="OnModeChanged">
                             <ComboBoxItem Content="Feste Ansteuerung" Tag="Manual" />
                             <ComboBoxItem Content="Eigene Kurve" Tag="Curve" />
-                            <ComboBoxItem Content="Smart: Effizient" Tag="SmartEfficient" />
-                            <ComboBoxItem Content="Smart: Leise" Tag="SmartQuiet" />
+                            <ComboBoxItem Content="Smart: Effizient (Office)" Tag="SmartEfficient" />
+                            <ComboBoxItem Content="Smart: Gaming" Tag="SmartGaming" />
+                            <ComboBoxItem Content="Smart: Leise (Silent)" Tag="SmartQuiet" />
                         </ComboBox>
 
                         <StackPanel x:Name="ManualPanel">

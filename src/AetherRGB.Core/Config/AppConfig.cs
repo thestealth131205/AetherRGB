@@ -368,7 +368,10 @@ public enum CoolingFanMode
     /// <summary>Durch die Smart-Kalibrierung erzeugt, auf niedrige Temperatur optimiert (dreht früher hoch).</summary>
     SmartEfficient,
     /// <summary>Durch die Smart-Kalibrierung erzeugt, auf Lautstärke optimiert (bleibt länger auf dem Minimum).</summary>
-    SmartQuiet
+    SmartQuiet,
+    /// <summary>Durch die Smart-Kalibrierung erzeugt, auf Gaming optimiert (niedrigere Decke, Radiator-Lüfter
+    /// fahren früher hoch als reine Gehäuselüfter).</summary>
+    SmartGaming
 }
 
 public sealed class FanCurvePointConfig
@@ -385,6 +388,11 @@ public sealed class FanProfileConfig
 
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public CoolingFanMode Mode { get; set; } = CoolingFanMode.Curve;
+
+    /// <summary>Physische Rolle (Ausblasend/Einblasend/Radiator/CPU), vom Nutzer im Zuordnungs-Dialog vor der
+    /// Smart-Kalibrierung vergeben. Bestimmt die Testreihenfolge in <see cref="Cooling.FanCalibrator"/>.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public Cooling.FanRole Role { get; set; } = Cooling.FanRole.Unknown;
 
     public int ManualPercent { get; set; } = 60;
 

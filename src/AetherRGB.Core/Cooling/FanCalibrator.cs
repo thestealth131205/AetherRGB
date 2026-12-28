@@ -6,12 +6,28 @@ public enum CalibrationPhase { MinSignal, ThermalResponse, Done }
 
 public sealed record CalibrationProgress(CalibrationPhase Phase, string Text, double FractionDone);
 
-/// <summary>Smart-Kalibrierung: misst für jeden steuerbaren Lüfter die niedrigste Ansteuerung mit
-/// Drehzahlsignal, stellt danach alle auf dieses Minimum (mind. 50 %) und beobachtet, wie sich CPU- und
-/// Gehäuse-/Mainboard-Temperatur über die Zeit dabei verhalten — daraus entsteht je ein „Effizient“- und ein
-/// „Leise“-Profil. Ohne echte Last (ein Kalibrierungslauf startet keine CPU-Last absichtlich) ist die
-/// Temperaturänderung oft klein; sie fließt trotzdem als zusätzlicher Hinweis in die erzeugte Kurve ein, die
-/// Stützpunkte selbst sind ein vorsichtiges, sicherheitsorientiertes Schema (siehe <see cref="FanCurve"/>).</summary>
+/// <summary>Ergebnis eines einzelnen Kalibrierungsschritts: wie stark sich die Board-/Gehäusetemperatur
+/// änderte, als genau dieser Lüfter (zusätzlich zu den bereits getesteten) auf 90 % hochgefahren wurde.
+/// <see cref="CoolingEffectC"/> größer 0 bedeutet messbare Kühlwirkung, 0 oder negativ bedeutet, dass der
+/// Lüfter an seiner aktuellen Position keinen nachweisbaren Beitrag leistet.</summary>
+public sealed record FanCalibrationStepResult(string FanId, double CoolingEffectC, double TempBefore, double TempAfter);
+
+/// <summary>Gesamtergebnis eines Kalibrierungslaufs: das „Office“-Profilset (moderate Grundkurve, siehe
+/// <see cref="FanCalibrator"/>) sowie die rohen Messwerte je Lüfter, aus denen <see cref="FanCalibrator.ToGaming"/>
+/// und <see cref="FanCalibrator.ToSilent"/> die beiden anderen Profile ableiten.</summary>
+public sealed record FanCalibrationResult(List<FanProfileConfig> Office, List<FanCalibrationStepResult> Steps);
+
+/// <summary>Smart-Kalibrierung: misst zunächst für jeden steuerbaren Lüfter die niedrigste Ansteuerung mit
+/// Drehzahlsignal (Phase 1), danach wird jeder Nicht-CPU-Lüfter einzeln und kumulativ dazugeschaltet, um seinen
+/// tatsächlichen Kühleffekt auf die Board-/Gehäusetemperatur zu messen (Phase 2). Aus diesen Effektwerten
+/// entstehen drei Profile: „Gaming“ (aggressiv, <see cref="CoolingFanMode.SmartGaming"/>), „Office“ (moderat,
+/// <see cref="CoolingFanMode.SmartEfficient"/>) und „Silent“ (nur die wirksamsten Lüfter laufen hörbar hoch,
+/// <see cref="CoolingFanMode.SmartQuiet"/>).
+///
+/// Sicherheitsregel: Ein eindeutig erkannter CPU-Lüfter (<see cref="FanRole.Cpu"/>, siehe
+/// <c>FanRoleAssignmentWindow</c>) bleibt während der gesamten Kalibrierung auf einem sicheren Minimum und wird
+/// nie einzeln getestet oder abgeschaltet. Ohne erkannten CPU-Lüfter darf aus Sicherheitsgründen KEIN Lüfter
+/// unter 30 % fallen, auch nicht im „ausgeschalteten“ Zustand — siehe <see cref="SafeOffPercent"/>.</summary>
 public sealed class FanCalibrator
 {
     /// <summary>Ansteuerungsstufen beim Hochfahren, um das Minimum mit Drehzahlsignal zu finden.</summary>
@@ -22,12 +38,17 @@ public sealed class FanCalibrator
     private readonly Func<double> _readBoardTemp;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
 
-    /// <summary>Wartezeit nach jeder Ansteuerungsstufe, bis sich die Drehzahl eingeschwungen hat.</summary>
+    /// <summary>Wartezeit nach jeder Ansteuerungsstufe in Phase 1, bis sich die Drehzahl eingeschwungen hat.</summary>
     public TimeSpan StepSettleTime { get; set; } = TimeSpan.FromSeconds(2);
-    /// <summary>Wie lange nach dem Umschalten auf das Minimum gewartet wird, bevor die Temperatur-Beobachtung beginnt.</summary>
-    public TimeSpan BaselineSettleTime { get; set; } = TimeSpan.FromSeconds(20);
-    /// <summary>Beobachtungsfenster für die Temperaturänderung.</summary>
-    public TimeSpan ThermalWindow { get; set; } = TimeSpan.FromSeconds(60);
+    /// <summary>Mindestanstieg der Temperatur gegenüber der Baseline, bevor der Boost-Test für den nächsten
+    /// Lüfter beginnt.</summary>
+    public double MinTempRiseC { get; set; } = 0.7;
+    /// <summary>Sicherheits-Timeout fürs Warten auf <see cref="MinTempRiseC"/> — wird er erreicht, läuft die
+    /// Kalibrierung mit der bis dahin gemessenen Differenz weiter, statt hart abzubrechen.</summary>
+    public TimeSpan MaxWaitForRise { get; set; } = TimeSpan.FromMinutes(5);
+    /// <summary>Beobachtungsfenster, nachdem ein Lüfter auf 90 % hochgefahren wurde, bevor die Temperatur
+    /// danach gemessen wird.</summary>
+    public TimeSpan BoostObservationWindow { get; set; } = TimeSpan.FromSeconds(45);
     /// <summary>Sichere Obergrenze für CPU-Temperatur — oberhalb davon soll jede Kurve auf 100 % stehen.</summary>
     public double CpuSafeCeilingC { get; set; } = 80;
     public double BoardSafeCeilingC { get; set; } = 60;
@@ -41,10 +62,16 @@ public sealed class FanCalibrator
         _delay = delay ?? ((d, ct) => Task.Delay(d, ct));
     }
 
-    public async Task<List<FanProfileConfig>> RunAsync(IReadOnlyList<FanProfileConfig> existing,
+    /// <summary>Untergrenze für einen abgeschalteten/noch nicht getesteten Lüfter: 0 %, wenn ein CPU-Lüfter
+    /// sicher erkannt wurde (der hält dann die Mindestkühlung aufrecht) — sonst 30 %, da niemand die Kühlung
+    /// übernimmt, falls die Erkennung falsch läge.</summary>
+    public static int SafeOffPercent(bool hasCpuFan) => hasCpuFan ? 0 : 30;
+
+    public async Task<FanCalibrationResult> RunAsync(IReadOnlyList<FanProfileConfig> existing,
         IProgress<CalibrationProgress>? progress, CancellationToken ct)
     {
         var fans = _source.Detect().Where(f => f.Controllable).ToList();
+        var roleOf = fans.ToDictionary(f => f.Id, f => existing.FirstOrDefault(p => p.FanId == f.Id)?.Role ?? FanRole.Unknown);
         var minPercent = new Dictionary<string, int?>();
         var hasSignal = new Dictionary<string, bool>();
         foreach (var fan in fans) { minPercent[fan.Id] = null; hasSignal[fan.Id] = false; }
@@ -59,7 +86,7 @@ public sealed class FanCalibrator
                     _source.SetPercent(fan.Id, step);
             progress?.Report(new CalibrationProgress(CalibrationPhase.MinSignal,
                 $"Teste Ansteuerung {step} % ({fans.Count(f => minPercent[f.Id] is null)} Lüfter noch ohne Signal) …",
-                (double)i / RampSteps.Length * 0.4));
+                (double)i / RampSteps.Length * 0.3));
             await _delay(StepSettleTime, ct);
 
             var readings = _source.Detect().ToDictionary(f => f.Id);
@@ -76,40 +103,110 @@ public sealed class FanCalibrator
         }
         // Lüfter, die bis 100 % kein Signal zeigten, bleiben in minPercent/hasSignal auf null/false.
 
-        // Phase 2: alle (mit Signal) auf ihr Minimum, mind. 50 % — dabei CPU-/Board-Temperatur über die Zeit beobachten.
-        progress?.Report(new CalibrationProgress(CalibrationPhase.ThermalResponse,
-            "Stelle Lüfter auf das gemessene Minimum und beobachte die Temperatur …", 0.4));
+        var cpuFan = fans.FirstOrDefault(f => roleOf[f.Id] == FanRole.Cpu);
+        bool hasCpuFan = cpuFan is not null;
+        int safeOff = SafeOffPercent(hasCpuFan);
+
+        // Sicherheits-Grundzustand: CPU-Lüfter (falls erkannt) auf sein gemessenes Minimum, mind. 35 % — alle
+        // anderen Lüfter zunächst auf die sichere "Aus"-Stufe (0 % mit CPU-Lüfter, sonst 30 %).
+        if (cpuFan is not null)
+            _source.SetPercent(cpuFan.Id, Math.Max(35, minPercent[cpuFan.Id] ?? 35));
+        var activeLevel = new Dictionary<string, int>(); // bereits getestete Nicht-CPU-Lüfter -> aktuelles Niveau
         foreach (var fan in fans)
         {
-            int target = Math.Max(50, minPercent[fan.Id] ?? 50);
-            _source.SetPercent(fan.Id, target);
+            if (fan.Id == cpuFan?.Id) continue;
+            _source.SetPercent(fan.Id, safeOff);
         }
-        ct.ThrowIfCancellationRequested();
-        await _delay(BaselineSettleTime, ct);
 
-        double cpuBefore = SafeRead(_readCpuTemp);
-        double boardBefore = SafeRead(_readBoardTemp);
-        var window = ThermalWindow;
-        var waited = TimeSpan.Zero;
-        var step2 = TimeSpan.FromSeconds(5);
-        while (waited < window)
+        // Testreihenfolge: Radiator -> Exhaust -> Intake -> Unknown, je aufsteigend nach MeasuredMinPercent.
+        var testOrder = fans
+            .Where(f => f.Id != cpuFan?.Id)
+            .OrderBy(f => RolePriority(roleOf[f.Id]))
+            .ThenBy(f => minPercent[f.Id] ?? int.MaxValue)
+            .ToList();
+
+        var steps = new List<FanCalibrationStepResult>();
+        for (int i = 0; i < testOrder.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
-            var slice = step2 < window - waited ? step2 : window - waited;
-            await _delay(slice, ct);
-            waited += slice;
-            progress?.Report(new CalibrationProgress(CalibrationPhase.ThermalResponse,
-                $"Beobachte Temperatur bei fester Drehzahl ({waited.TotalSeconds:0}/{window.TotalSeconds:0} s) …",
-                0.4 + 0.5 * (waited / window)));
-        }
-        double cpuAfter = SafeRead(_readCpuTemp);
-        double boardAfter = SafeRead(_readBoardTemp);
-        double cpuDriftPerMin = (cpuAfter - cpuBefore) / Math.Max(1, window.TotalMinutes);
-        // Steigt die Temperatur trotz fester Mindestdrehzahl deutlich, ist wenig Spielraum zum Senken der
-        // Obergrenze — die Kurve soll dann früher hochfahren (niedrigere Decke in GenerateEfficient/Quiet).
-        double ceilingAdjust = Math.Clamp(cpuDriftPerMin * 2, -5, 10);
-        double cpuCeiling = CpuSafeCeilingC - ceilingAdjust;
+            var fan = testOrder[i];
+            string roleText = RoleText(roleOf[fan.Id]);
 
+            progress?.Report(new CalibrationProgress(CalibrationPhase.ThermalResponse,
+                $"Teste zusätzlich: {roleText} {fan.Name} — warte auf +{MinTempRiseC:0.0} °C Anstieg …",
+                0.3 + 0.6 * i / Math.Max(1, testOrder.Count)));
+
+            double baseline = SafeRead(_readBoardTemp);
+            var waited = TimeSpan.Zero;
+            var pollStep = TimeSpan.FromSeconds(5);
+            double tempBeforeBoost = baseline;
+            while (waited < MaxWaitForRise)
+            {
+                ct.ThrowIfCancellationRequested();
+                var slice = pollStep < MaxWaitForRise - waited ? pollStep : MaxWaitForRise - waited;
+                await _delay(slice, ct);
+                waited += slice;
+                tempBeforeBoost = SafeRead(_readBoardTemp);
+                if (!double.IsNaN(tempBeforeBoost) && !double.IsNaN(baseline) && tempBeforeBoost - baseline >= MinTempRiseC)
+                    break;
+            }
+            if (waited >= MaxWaitForRise)
+                progress?.Report(new CalibrationProgress(CalibrationPhase.ThermalResponse,
+                    $"Sicherheits-Timeout erreicht — mache mit bisherigem Anstieg ({tempBeforeBoost - baseline:0.0} °C) weiter.",
+                    0.3 + 0.6 * i / Math.Max(1, testOrder.Count)));
+
+            _source.SetPercent(fan.Id, 90);
+            foreach (var (activeId, level) in activeLevel)
+                _source.SetPercent(activeId, level); // bereits getestete Lüfter bleiben wie zuvor eingestellt
+
+            progress?.Report(new CalibrationProgress(CalibrationPhase.ThermalResponse,
+                $"Messe Kühleffekt von {fan.Name} bei 90 % …",
+                0.3 + 0.6 * (i + 0.5) / Math.Max(1, testOrder.Count)));
+            await _delay(BoostObservationWindow, ct);
+            double tempAfterBoost = SafeRead(_readBoardTemp);
+            double coolingEffect = tempBeforeBoost - tempAfterBoost;
+            steps.Add(new FanCalibrationStepResult(fan.Id, coolingEffect, tempBeforeBoost, tempAfterBoost));
+
+            int moderate = Math.Max(50, minPercent[fan.Id] ?? 50);
+            _source.SetPercent(fan.Id, moderate);
+            activeLevel[fan.Id] = moderate;
+        }
+
+        var result = BuildOfficeProfiles(fans, existing, minPercent, hasSignal, CpuSafeCeilingC - 5);
+
+        // Lüfter wieder auf ihre Kurve bei der aktuellen Temperatur bringen (statt auf dem Test-Niveau stehenzulassen).
+        foreach (var fan in fans)
+        {
+            var profile = result.FirstOrDefault(p => p.FanId == fan.Id);
+            if (profile is null) continue;
+            int pct = FanCurve.Evaluate(profile.Curve, SafeRead(_readCpuTemp));
+            try { _source.SetPercent(fan.Id, pct); } catch { /* im nächsten regulären Takt erneut versucht */ }
+        }
+
+        progress?.Report(new CalibrationProgress(CalibrationPhase.Done,
+            $"Kalibrierung fertig — Mindestansteuerung: {string.Join(", ", result.Select(r => r.DisplayName + " " + (r.MeasuredMinPercent?.ToString() + " %" ?? "kein Signal")))}.", 1.0));
+        return new FanCalibrationResult(result, steps);
+    }
+
+    private static int RolePriority(FanRole role) => role switch
+    {
+        FanRole.Radiator => 0,
+        FanRole.Exhaust => 1,
+        FanRole.Intake => 2,
+        _ => 3,
+    };
+
+    private static string RoleText(FanRole role) => role switch
+    {
+        FanRole.Radiator => "Radiator-Lüfter",
+        FanRole.Exhaust => "Ausblasender Lüfter",
+        FanRole.Intake => "Einblasender Lüfter",
+        _ => "Lüfter",
+    };
+
+    private static List<FanProfileConfig> BuildOfficeProfiles(List<FanInfo> fans, IReadOnlyList<FanProfileConfig> existing,
+        Dictionary<string, int?> minPercent, Dictionary<string, bool> hasSignal, double officeCeilingC)
+    {
         var result = new List<FanProfileConfig>();
         foreach (var fan in fans)
         {
@@ -130,46 +227,107 @@ public sealed class FanCalibrator
             {
                 int floor = Math.Max(10, minPercent[fan.Id]!.Value);
                 profile.Mode = CoolingFanMode.SmartEfficient;
-                profile.Curve = FanCurve.GenerateEfficient(floor, cpuCeiling);
+                profile.Curve = FanCurve.GenerateEfficient(floor, officeCeilingC);
             }
             result.Add(profile);
         }
-
-        // Lüfter wieder auf ihre Kurve bei der aktuellen Temperatur bringen (statt auf dem Test-Minimum stehenzulassen).
-        foreach (var fan in fans)
-        {
-            var profile = result.FirstOrDefault(p => p.FanId == fan.Id);
-            if (profile is null) continue;
-            int pct = FanCurve.Evaluate(profile.Curve, SafeRead(_readCpuTemp));
-            try { _source.SetPercent(fan.Id, pct); } catch { /* im nächsten regulären Takt erneut versucht */ }
-        }
-
-        progress?.Report(new CalibrationProgress(CalibrationPhase.Done,
-            $"Kalibrierung fertig — Mindestansteuerung: {string.Join(", ", result.Select(r => r.DisplayName + " " + (r.MeasuredMinPercent?.ToString() + " %" ?? "kein Signal")))}.", 1.0));
         return result;
     }
 
-    /// <summary>Erzeugt zusätzlich eine „Leise“-Variante der zuletzt erzeugten Kurven (ohne erneute Messung).</summary>
-    public static List<FanProfileConfig> ToQuiet(IReadOnlyList<FanProfileConfig> efficientResult, double cpuSafeCeilingC)
+    /// <summary>Flache Kurve ohne Anstieg — für Lüfter ohne nachgewiesenen Kühleffekt, die nahe ihrem Minimum
+    /// bleiben sollen (Silent-Profil) statt unnötig hochzudrehen.</summary>
+    private static List<FanCurvePointConfig> FlatAtFloor(int floor) => new()
     {
-        var quiet = new List<FanProfileConfig>();
-        foreach (var p in efficientResult)
+        new FanCurvePointConfig { TempC = 0, Percent = floor },
+        new FanCurvePointConfig { TempC = 100, Percent = floor },
+    };
+
+    /// <summary>Leitet aus dem Office-Profilset und den Kühleffekt-Messwerten das „Gaming“-Profil ab: alle
+    /// Lüfter mit messbarem Kühleffekt (<c>CoolingEffectC &gt; 0</c>) fahren früher/aggressiver hoch
+    /// (<see cref="FanCurve.GenerateGaming"/>), Radiator-Lüfter zusätzlich gewichtet. Lüfter ohne nachgewiesenen
+    /// Effekt und der CPU-Lüfter bleiben auf ihrer gewohnten Kurve.</summary>
+    public static List<FanProfileConfig> ToGaming(FanCalibrationResult calibration, IReadOnlyList<FanProfileConfig> existingWithRoles,
+        double cpuSafeCeilingC)
+    {
+        var effectByFan = calibration.Steps.ToDictionary(s => s.FanId, s => s.CoolingEffectC);
+        var gaming = new List<FanProfileConfig>();
+        foreach (var p in calibration.Office)
         {
-            var copy = new FanProfileConfig
+            var role = existingWithRoles.FirstOrDefault(f => f.FanId == p.FanId)?.Role ?? FanRole.Unknown;
+            bool isCpu = role == FanRole.Cpu;
+            int floor = Math.Max(10, p.MeasuredMinPercent ?? 50);
+            var copy = ClonePlain(p);
+            if (!p.HasRpmSignal)
             {
-                FanId = p.FanId,
-                DisplayName = p.DisplayName,
-                Mode = p.HasRpmSignal ? CoolingFanMode.SmartQuiet : CoolingFanMode.Curve,
-                MeasuredMinPercent = p.MeasuredMinPercent,
-                HasRpmSignal = p.HasRpmSignal,
-                Calibrated = p.Calibrated,
-                LastCalibrationUtc = p.LastCalibrationUtc,
-                Curve = p.HasRpmSignal ? FanCurve.GenerateQuiet(Math.Max(10, p.MeasuredMinPercent ?? 50), cpuSafeCeilingC) : FanCurve.Default(),
-            };
-            quiet.Add(copy);
+                copy.Mode = CoolingFanMode.Curve;
+                copy.Curve = FanCurve.Default();
+            }
+            else if (isCpu || (effectByFan.TryGetValue(p.FanId, out var effect) && effect > 0))
+            {
+                copy.Mode = CoolingFanMode.SmartGaming;
+                copy.Curve = FanCurve.GenerateGaming(floor, cpuSafeCeilingC, radiatorBoost: role == FanRole.Radiator);
+            }
+            else
+            {
+                // kein nachgewiesener Kühleffekt -> keine unnötige Lautstärke, bleibt auf der Office-Kurve.
+                copy.Mode = CoolingFanMode.SmartEfficient;
+                copy.Curve = FanCurve.GenerateEfficient(floor, cpuSafeCeilingC);
+            }
+            gaming.Add(copy);
         }
-        return quiet;
+        return gaming;
     }
+
+    /// <summary>Leitet aus dem Office-Profilset und den Kühleffekt-Messwerten das „Silent“-Profil ab: nur die
+    /// ein bis zwei Lüfter mit dem größten gemessenen Effekt (plus der CPU-Lüfter) werden überhaupt nennenswert
+    /// hochgefahren, alle anderen bleiben nahe ihrem Minimum.</summary>
+    public static List<FanProfileConfig> ToSilent(FanCalibrationResult calibration, IReadOnlyList<FanProfileConfig> existingWithRoles,
+        double cpuSafeCeilingC)
+    {
+        var topFanIds = calibration.Steps
+            .Where(s => s.CoolingEffectC > 0)
+            .OrderByDescending(s => s.CoolingEffectC)
+            .Take(2)
+            .Select(s => s.FanId)
+            .ToHashSet();
+
+        var silent = new List<FanProfileConfig>();
+        foreach (var p in calibration.Office)
+        {
+            var role = existingWithRoles.FirstOrDefault(f => f.FanId == p.FanId)?.Role ?? FanRole.Unknown;
+            bool isCpu = role == FanRole.Cpu;
+            int floor = Math.Max(10, p.MeasuredMinPercent ?? 50);
+            var copy = ClonePlain(p);
+            if (!p.HasRpmSignal)
+            {
+                copy.Mode = CoolingFanMode.Curve;
+                copy.Curve = FanCurve.Default();
+            }
+            else if (isCpu || topFanIds.Contains(p.FanId))
+            {
+                copy.Mode = CoolingFanMode.SmartQuiet;
+                copy.Curve = FanCurve.GenerateQuiet(floor, cpuSafeCeilingC);
+            }
+            else
+            {
+                copy.Mode = CoolingFanMode.SmartQuiet;
+                copy.Curve = FlatAtFloor(floor);
+            }
+            silent.Add(copy);
+        }
+        return silent;
+    }
+
+    private static FanProfileConfig ClonePlain(FanProfileConfig p) => new()
+    {
+        FanId = p.FanId,
+        DisplayName = p.DisplayName,
+        Role = p.Role,
+        MeasuredMinPercent = p.MeasuredMinPercent,
+        HasRpmSignal = p.HasRpmSignal,
+        Calibrated = p.Calibrated,
+        LastCalibrationUtc = p.LastCalibrationUtc,
+    };
 
     private static double SafeRead(Func<double> read)
     {

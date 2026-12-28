@@ -275,9 +275,19 @@ public sealed partial class CoolingWindow : Window
             return;
         }
         var answer = MessageBox.Show(this,
-            "Die Smart-Kalibrierung fährt alle erkannten Lüfter kurz einzeln hoch (um die niedrigste Ansteuerung mit Drehzahlsignal zu finden) und stellt sie danach für etwa eine Minute auf dieses Minimum, um die Temperatur zu beobachten. Das dauert ein bis zwei Minuten und läuft hörbar ab. Jetzt starten?",
+            "Die Smart-Kalibrierung fährt alle erkannten Lüfter kurz einzeln hoch (um die niedrigste Ansteuerung mit Drehzahlsignal zu finden) und misst danach Lüfter für Lüfter, wie stark jeder einzelne die Temperatur senkt — das kann je nach Anzahl der Lüfter mehrere Minuten dauern und läuft hörbar ab. Im nächsten Fenster ordnest du zuerst jedem Lüfter seine Rolle zu (Einblasend/Ausblasend/Radiator) und kannst ihn per \"Identifizieren\" einzeln auf 100 % hochfahren. Jetzt starten?",
             "Smart-Kalibrierung", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (answer != MessageBoxResult.Yes) return;
+
+        var roleDialog = new FanRoleAssignmentWindow(_service, _config) { Owner = this };
+        if (roleDialog.ShowDialog() != true || roleDialog.Result is null) return;
+        foreach (var (fanId, role) in roleDialog.Result)
+        {
+            var idx = _config.Fans.FindIndex(f => f.FanId == fanId);
+            if (idx >= 0) _config.Fans[idx].Role = role;
+            else _config.Fans.Add(new FanProfileConfig { FanId = fanId, Role = role });
+        }
+        Persist();
 
         CalibrateButton.IsEnabled = false;
         RefreshButton.IsEnabled = false;
@@ -291,16 +301,19 @@ public sealed partial class CoolingWindow : Window
         });
         try
         {
-            var efficient = await _service.CalibrateAsync(progress, _calibrationCts.Token);
-            var quiet = FanCalibrator.ToQuiet(efficient, 80);
+            var calibration = await _service.CalibrateAsync(progress, _calibrationCts.Token);
+            const double cpuSafeCeilingC = 80;
+            var gaming = FanCalibrator.ToGaming(calibration, _config.Fans, cpuSafeCeilingC);
+            var silent = FanCalibrator.ToSilent(calibration, _config.Fans, cpuSafeCeilingC);
 
-            foreach (var profile in efficient)
+            foreach (var profile in calibration.Office)
             {
                 var idx = _config.Fans.FindIndex(f => f.FanId == profile.FanId);
                 var current = idx >= 0 ? _config.Fans[idx] : null;
                 // Standard nach der Kalibrierung: Effizient, wenn der Modus noch nicht bewusst gewählt war (Curve = Default).
                 if (current is null || current.Mode == CoolingFanMode.Curve)
                 {
+                    profile.Mode = CoolingFanMode.SmartEfficient;
                     if (idx >= 0) _config.Fans[idx] = profile; else _config.Fans.Add(profile);
                 }
                 else
@@ -310,8 +323,10 @@ public sealed partial class CoolingWindow : Window
                     current.Calibrated = true;
                     current.LastCalibrationUtc = profile.LastCalibrationUtc;
                     if (current.Mode == CoolingFanMode.SmartEfficient) current.Curve = profile.Curve;
+                    else if (current.Mode == CoolingFanMode.SmartGaming)
+                        current.Curve = gaming.First(g => g.FanId == profile.FanId).Curve;
                     else if (current.Mode == CoolingFanMode.SmartQuiet)
-                        current.Curve = quiet.First(q => q.FanId == profile.FanId).Curve;
+                        current.Curve = silent.First(s => s.FanId == profile.FanId).Curve;
                 }
             }
             Persist();

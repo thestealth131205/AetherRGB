@@ -67,7 +67,7 @@ public sealed class CoolingService : IDisposable
 
     public void SetPercent(string fanId, int percent) => _source?.SetPercent(fanId, percent);
 
-    public async Task<List<FanProfileConfig>> CalibrateAsync(IProgress<CalibrationProgress>? progress, CancellationToken ct)
+    public async Task<FanCalibrationResult> CalibrateAsync(IProgress<CalibrationProgress>? progress, CancellationToken ct)
     {
         if (_source is null) throw new InvalidOperationException("Kühlung ist nicht verbunden.");
         var calibrator = new FanCalibrator(_source, ReadCpuTemp, ReadBoardTemp);

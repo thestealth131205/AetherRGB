@@ -67,4 +67,23 @@ public static class FanCurve
             new() { TempC = 100, Percent = 100 },
         };
     }
+
+    /// <summary>Auf Gaming ausgelegt: fährt noch früher/aggressiver hoch als <see cref="GenerateEfficient"/> —
+    /// gedacht für Lüfter mit nachgewiesenem Kühleffekt unter Last. <paramref name="radiatorBoost"/> verschiebt
+    /// den Anstieg zusätzlich nach vorne (für Radiator-Lüfter, die bei Gaming früher gebraucht werden als reine
+    /// Gehäuselüfter).</summary>
+    public static List<FanCurvePointConfig> GenerateGaming(int minPercent, double safeCeilingC, bool radiatorBoost = false)
+    {
+        int floor = Math.Clamp(minPercent, 0, 90);
+        double shift = radiatorBoost ? 10 : 0;
+        double start = Math.Max(30, safeCeilingC - 35 - shift);
+        double end = Math.Max(start + 10, safeCeilingC - 10 - shift);
+        return new List<FanCurvePointConfig>
+        {
+            new() { TempC = 0, Percent = floor },
+            new() { TempC = start, Percent = floor },
+            new() { TempC = end, Percent = 100 },
+            new() { TempC = 100, Percent = 100 },
+        };
+    }
 }
