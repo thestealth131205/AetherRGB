@@ -2,7 +2,7 @@ using AetherRGB.Core.Config;
 
 namespace AetherRGB.Core.Cooling;
 
-public enum CalibrationPhase { MinSignal, ThermalResponse, Done }
+public enum CalibrationPhase { MinSignal, ThermalResponse, RadiatorPump, Done }
 
 public sealed record CalibrationProgress(CalibrationPhase Phase, string Text, double FractionDone);
 
@@ -15,7 +15,12 @@ public sealed record FanCalibrationStepResult(string FanId, double CoolingEffect
 /// <summary>Gesamtergebnis eines Kalibrierungslaufs: das „Office“-Profilset (moderate Grundkurve, siehe
 /// <see cref="FanCalibrator"/>) sowie die rohen Messwerte je Lüfter, aus denen <see cref="FanCalibrator.ToGaming"/>
 /// und <see cref="FanCalibrator.ToSilent"/> die beiden anderen Profile ableiten.</summary>
-public sealed record FanCalibrationResult(List<FanProfileConfig> Office, List<FanCalibrationStepResult> Steps);
+/// <param name="RadiatorPumpFanIds">Lüfter-Ids, deren Kurve in <see cref="Office"/> aus Phase 3 (Radiator-/
+/// Pumpenkurve bei Wasserkühlung, siehe <see cref="FanCalibrator"/>) stammt und von der CPU-Temperatur statt
+/// vom Gehäuseprofil abhängt — <see cref="FanCalibrator.ToGaming"/>/<see cref="FanCalibrator.ToSilent"/> reichen
+/// sie unverändert durch, statt sie wie die übrigen Lüfter neu abzuleiten.</param>
+public sealed record FanCalibrationResult(List<FanProfileConfig> Office, List<FanCalibrationStepResult> Steps,
+    IReadOnlyList<string>? RadiatorPumpFanIds = null);
 
 /// <summary>Smart-Kalibrierung: misst zunächst für jeden steuerbaren Lüfter die niedrigste Ansteuerung mit
 /// Drehzahlsignal (Phase 1), danach wird jeder Nicht-CPU-Lüfter einzeln und kumulativ dazugeschaltet, um seinen
@@ -203,6 +208,86 @@ public sealed class FanCalibrator
 
         var result = BuildOfficeProfiles(fans, existing, minPercent, hasSignal, CpuSafeCeilingC - 5);
 
+        // Phase 3 (nur Wasserkühlung): Radiator- und Pumpenkurve anhand der CPU-Temperatur messen, statt die
+        // generische Office-Kurve aus BuildOfficeProfiles für sie zu übernehmen.
+        var radiatorPumpFanIds = new List<string>();
+        if (isWater)
+        {
+            var radiatorFans = fans.Where(f => roleOf[f.Id] == FanRole.Radiator).ToList();
+            if (radiatorFans.Count == 0)
+            {
+                progress?.Report(new CalibrationProgress(CalibrationPhase.RadiatorPump,
+                    "Keine Radiator-Lüfter zugeordnet, überspringe Radiator-/Pumpenkurve.", 0.92));
+            }
+            else
+            {
+                // Schritt 1: Case-Lüfter aus der Testreihe auf 10 % halten.
+                foreach (var fan in testOrder)
+                    _source.SetPercent(fan.Id, 10);
+
+                int pumpFixedLevel = pumpFanId is not null ? Math.Max(30, minPercent.GetValueOrDefault(pumpFanId) ?? 30) : 30;
+                if (pumpFanId is not null) _source.SetPercent(pumpFanId, pumpFixedLevel);
+
+                // Schritt 2: Radiatorkurve — Pumpe bleibt dabei auf ihrem Minimum.
+                int[] radiatorSteps = { 10, 30, 60, 100 };
+                var radiatorMeasurements = new List<(int Percent, double TempC)>();
+                for (int i = 0; i < radiatorSteps.Length; i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    int pct = radiatorSteps[i];
+                    foreach (var fan in radiatorFans) _source.SetPercent(fan.Id, pct);
+                    if (pumpFanId is not null) _source.SetPercent(pumpFanId, pumpFixedLevel);
+                    progress?.Report(new CalibrationProgress(CalibrationPhase.RadiatorPump,
+                        $"Messe Radiatorkurve bei {pct} % …", 0.9 + 0.04 * (i + 1) / radiatorSteps.Length));
+                    await _delay(BoostObservationWindow, ct);
+                    radiatorMeasurements.Add((pct, SafeRead(_readCpuTemp)));
+                }
+
+                // Schritt 3: Pumpenkurve — Radiator bleibt dabei auf einem repräsentativen festen Wert.
+                var pumpMeasurements = new List<(int Percent, double TempC)>();
+                if (pumpFanId is not null)
+                {
+                    foreach (var fan in radiatorFans) _source.SetPercent(fan.Id, 60);
+                    int[] pumpSteps = { 30, 60, 100 };
+                    for (int i = 0; i < pumpSteps.Length; i++)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        int pct = pumpSteps[i];
+                        _source.SetPercent(pumpFanId, pct);
+                        progress?.Report(new CalibrationProgress(CalibrationPhase.RadiatorPump,
+                            $"Messe Pumpenkurve bei {pct} % …", 0.94 + 0.04 * (i + 1) / pumpSteps.Length));
+                        await _delay(BoostObservationWindow, ct);
+                        pumpMeasurements.Add((pct, SafeRead(_readCpuTemp)));
+                    }
+                }
+
+                var radiatorCurve = BuildCurveFromMeasurements(radiatorMeasurements);
+                foreach (var fan in radiatorFans)
+                {
+                    var profile = result.FirstOrDefault(p => p.FanId == fan.Id);
+                    if (profile is null) continue;
+                    profile.Mode = CoolingFanMode.Curve;
+                    profile.Curve = radiatorCurve;
+                    profile.Calibrated = true;
+                    profile.LastCalibrationUtc = DateTime.UtcNow;
+                    radiatorPumpFanIds.Add(fan.Id);
+                }
+                if (pumpFanId is not null && pumpMeasurements.Count > 0)
+                {
+                    var pumpCurve = BuildCurveFromMeasurements(pumpMeasurements);
+                    var profile = result.FirstOrDefault(p => p.FanId == pumpFanId);
+                    if (profile is not null)
+                    {
+                        profile.Mode = CoolingFanMode.Curve;
+                        profile.Curve = pumpCurve;
+                        profile.Calibrated = true;
+                        profile.LastCalibrationUtc = DateTime.UtcNow;
+                        radiatorPumpFanIds.Add(pumpFanId);
+                    }
+                }
+            }
+        }
+
         // Lüfter wieder auf ihre Kurve bei der aktuellen Temperatur bringen (statt auf dem Test-Niveau stehenzulassen).
         foreach (var fan in fans)
         {
@@ -214,7 +299,28 @@ public sealed class FanCalibrator
 
         progress?.Report(new CalibrationProgress(CalibrationPhase.Done,
             $"Kalibrierung fertig — Mindestansteuerung: {string.Join(", ", result.Select(r => r.DisplayName + " " + (r.MeasuredMinPercent?.ToString() + " %" ?? "kein Signal")))}.", 1.0));
-        return new FanCalibrationResult(result, steps);
+        return new FanCalibrationResult(result, steps, radiatorPumpFanIds);
+    }
+
+    /// <summary>Baut aus gemessenen (Ansteuerung, CPU-Temperatur)-Paaren eine nach Temperatur aufsteigend
+    /// sortierte, streng nicht-fallende Kurve (Aufgabe 3, Schritt 4): niedrigere gemessene Temperatur = die
+    /// Ansteuerung, die zu dieser Temperatur geführt hat. Ergänzt Extrapolationspunkte bei 0 °C (niedrigste
+    /// gemessene Ansteuerung) und 100 °C (höchste).</summary>
+    private static List<FanCurvePointConfig> BuildCurveFromMeasurements(List<(int Percent, double TempC)> measurements)
+    {
+        if (measurements.Count == 0) return FanCurve.Default();
+        var sorted = measurements.OrderBy(m => m.TempC).ToList();
+        var points = new List<FanCurvePointConfig>();
+        int lastPercent = int.MinValue;
+        foreach (var m in sorted)
+        {
+            int pct = Math.Max(lastPercent, m.Percent); // Kurve darf mit steigender Temperatur nie sinken.
+            points.Add(new FanCurvePointConfig { TempC = m.TempC, Percent = pct });
+            lastPercent = pct;
+        }
+        points.Insert(0, new FanCurvePointConfig { TempC = 0, Percent = points[0].Percent });
+        points.Add(new FanCurvePointConfig { TempC = 100, Percent = points[^1].Percent });
+        return points;
     }
 
     /// <summary>Feste Ansteuerung für Radiator-Lüfter (10 %) und Pumpe (mindestens 30 %, oder ihr gemessenes
@@ -297,6 +403,16 @@ public sealed class FanCalibrator
         var gaming = new List<FanProfileConfig>();
         foreach (var p in calibration.Office)
         {
+            // Radiator/Pumpe aus Phase 3 (Wasserkühlung): CPU-temperaturbasierte Kurve unverändert durchreichen,
+            // statt sie wie Gehäuselüfter neu nach Gaming/Office abzuleiten — sie hängen nicht vom Gehäuseprofil ab.
+            if (calibration.RadiatorPumpFanIds?.Contains(p.FanId) == true)
+            {
+                var passthrough = ClonePlain(p);
+                passthrough.Mode = p.Mode;
+                passthrough.Curve = p.Curve;
+                gaming.Add(passthrough);
+                continue;
+            }
             var role = existingWithRoles.FirstOrDefault(f => f.FanId == p.FanId)?.Role ?? FanRole.Unknown;
             bool isCpu = role == FanRole.Cpu;
             int floor = Math.Max(10, p.MeasuredMinPercent ?? 50);
@@ -338,6 +454,14 @@ public sealed class FanCalibrator
         var silent = new List<FanProfileConfig>();
         foreach (var p in calibration.Office)
         {
+            if (calibration.RadiatorPumpFanIds?.Contains(p.FanId) == true)
+            {
+                var passthrough = ClonePlain(p);
+                passthrough.Mode = p.Mode;
+                passthrough.Curve = p.Curve;
+                silent.Add(passthrough);
+                continue;
+            }
             var role = existingWithRoles.FirstOrDefault(f => f.FanId == p.FanId)?.Role ?? FanRole.Unknown;
             bool isCpu = role == FanRole.Cpu;
             int floor = Math.Max(10, p.MeasuredMinPercent ?? 50);
