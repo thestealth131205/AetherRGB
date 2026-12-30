@@ -422,6 +422,15 @@ public sealed class FanProfileConfig
     public DateTime? LastCalibrationUtc { get; set; }
 }
 
+/// <summary>Art der CPU-Kühlung — vom Nutzer im Zuordnungs-Dialog vor der Smart-Kalibrierung angegeben
+/// (<c>FanRoleAssignmentWindow</c>). Steuert, ob Radiator-Lüfter/Pumpe während der Kalibrierung fest gehalten
+/// und danach über eine eigene, CPU-temperaturbasierte Kurve geregelt werden (siehe <see cref="Cooling.FanCalibrator"/>).</summary>
+public enum CpuCoolingType
+{
+    Air,
+    Water
+}
+
 /// <summary>Automatische Lüftersteuerung über erkannte PWM-Kanäle (LibreHardwareMonitor, braucht Adminrechte).</summary>
 public sealed class CoolingConfig
 {
@@ -431,6 +440,14 @@ public sealed class CoolingConfig
     public int IntervalMs { get; set; } = 1000;
 
     public List<FanProfileConfig> Fans { get; set; } = new();
+
+    /// <summary>Luft- oder Wasserkühlung für die CPU — Standard Luftkühlung.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public CpuCoolingType CpuCoolingType { get; set; } = CpuCoolingType.Air;
+
+    /// <summary>Welcher erkannte Lüfterkanal (<see cref="Cooling.FanInfo.Id"/>) die Pumpe einer Wasserkühlung
+    /// ist. <c>null</c> = keine/unbekannt (nur relevant bei <see cref="CpuCoolingType.Water"/>).</summary>
+    public string? PumpFanId { get; set; }
 }
 
 public sealed class AppConfig

@@ -18,7 +18,14 @@ public enum FanRole
     /// <summary>Lüfter an einem Radiator (AIO/Custom-Loop).</summary>
     Radiator,
     /// <summary>Automatisch erkannter CPU-Lüfter — bleibt während der Kalibrierung immer auf einem sicheren Minimum.</summary>
-    Cpu
+    Cpu,
+    /// <summary>Pumpe einer Wasserkühlung (AIO/Custom-Loop). Bleibt während der Kalibrierung auf einem festen
+    /// Mindestwert, siehe <see cref="FanCalibrator"/>. Am Ende angehängt, damit die JSON-Serialisierung
+    /// (namensbasiert über <c>JsonStringEnumConverter</c>) bestehender Konfigurationen nicht verschoben wird.</summary>
+    Pump,
+    /// <summary>Kein Lüfter angeschlossen bzw. Header bewusst ungenutzt — wird in der gesamten Kalibrierung
+    /// komplett übersprungen (nicht getestet, nicht angesteuert).</summary>
+    Unused
 }
 
 /// <summary>Zugriff auf die Lüfter-PWM-Kanäle der Hardware. Implementiert in <c>AetherRGB.App</c> (braucht

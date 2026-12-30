@@ -281,12 +281,15 @@ public sealed partial class CoolingWindow : Window
 
         var roleDialog = new FanRoleAssignmentWindow(_service, _config) { Owner = this };
         if (roleDialog.ShowDialog() != true || roleDialog.Result is null) return;
-        foreach (var (fanId, role) in roleDialog.Result)
+        var roleResult = roleDialog.Result;
+        foreach (var (fanId, role) in roleResult.Roles)
         {
             var idx = _config.Fans.FindIndex(f => f.FanId == fanId);
             if (idx >= 0) _config.Fans[idx].Role = role;
             else _config.Fans.Add(new FanProfileConfig { FanId = fanId, Role = role });
         }
+        _config.CpuCoolingType = roleResult.CoolingType;
+        _config.PumpFanId = roleResult.PumpFanId;
         Persist();
 
         LogMessage?.Invoke("Kühlung: Kalibrierung misst die Kühlwirkung anhand von: " + _service.DescribeBoardTempSource() + ".", LogLevel.Info);

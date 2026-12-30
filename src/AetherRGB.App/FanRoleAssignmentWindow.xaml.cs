@@ -31,20 +31,63 @@ public sealed partial class FanRoleAssignmentWindow : Window
     private bool _closedHandled;
     private IDisposable? _regulationSuspend;
     private CancellationTokenSource? _identifyLoopCts;
+    private bool _suppressEvents;
+    private string? _pumpFanId;
 
-    /// <summary>Rollenzuordnung nach "Weiter" — <c>null</c>, wenn der Dialog mit "Abbrechen" verlassen wurde.</summary>
-    public Dictionary<string, FanRole>? Result { get; private set; }
+    /// <summary>Rollenzuordnung + CPU-Kühlungsart + Pumpen-Kanal nach "Weiter" — <c>null</c>, wenn der Dialog
+    /// mit "Abbrechen" verlassen wurde.</summary>
+    public FanRoleAssignmentResult? Result { get; private set; }
 
     public FanRoleAssignmentWindow(CoolingService service, CoolingConfig config)
     {
         InitializeComponent();
         _service = service;
         _config = config;
+        _pumpFanId = config.PumpFanId;
         // Solange dieser Dialog offen ist, darf die automatische Kurven-Nachregelung nicht gegen die hier
         // manuell gesetzten Werte (Identifizieren, sicherer Grundzustand) gegenlaufen — sonst wird jeder
         // Wert binnen des nächsten Regel-Takts wieder Richtung Kurve zurückgeschoben, bevor er hörbar wird.
-        Loaded += (_, _) => { _regulationSuspend = _service.SuspendRegulation(); LoadFans(); };
+        Loaded += (_, _) =>
+        {
+            _regulationSuspend = _service.SuspendRegulation();
+            _suppressEvents = true;
+            WaterCoolingRadio.IsChecked = config.CpuCoolingType == CpuCoolingType.Water;
+            PumpPanel.Visibility = config.CpuCoolingType == CpuCoolingType.Water ? Visibility.Visible : Visibility.Collapsed;
+            _suppressEvents = false;
+            LoadFans();
+        };
         Closed += (_, _) => { StopIdentifyLoop(); RestoreSafeState(); _regulationSuspend?.Dispose(); _regulationSuspend = null; };
+    }
+
+    private void OnCoolingTypeChanged(object sender, RoutedEventArgs e)
+    {
+        PumpPanel.Visibility = WaterCoolingRadio.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RebuildPumpCombo()
+    {
+        _suppressEvents = true;
+        try
+        {
+            PumpCombo.Items.Clear();
+            PumpCombo.Items.Add(new ComboBoxItem { Content = "Keine/unbekannt", Tag = null });
+            object selected = PumpCombo.Items[0];
+            foreach (var row in _rows)
+            {
+                if (row.IsCpu) continue;
+                var item = new ComboBoxItem { Content = row.Info.Name, Tag = row.Info.Id };
+                PumpCombo.Items.Add(item);
+                if (row.Info.Id == _pumpFanId) selected = item;
+            }
+            PumpCombo.SelectedItem = selected;
+        }
+        finally { _suppressEvents = false; }
+    }
+
+    private void OnPumpChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressEvents) return;
+        _pumpFanId = (PumpCombo.SelectedItem as ComboBoxItem)?.Tag as string;
     }
 
     private void LoadFans()
@@ -68,6 +111,7 @@ public sealed partial class FanRoleAssignmentWindow : Window
             _rows.Add(row);
             FanRowsPanel.Children.Add(BuildRow(row));
         }
+        RebuildPumpCombo();
     }
 
     private UIElement BuildRow(FanRow row)
@@ -102,6 +146,8 @@ public sealed partial class FanRoleAssignmentWindow : Window
             combo.Items.Add(new ComboBoxItem { Content = "Einblasend", Tag = FanRole.Intake });
             combo.Items.Add(new ComboBoxItem { Content = "Ausblasend", Tag = FanRole.Exhaust });
             combo.Items.Add(new ComboBoxItem { Content = "Radiator", Tag = FanRole.Radiator });
+            combo.Items.Add(new ComboBoxItem { Content = "Pumpe", Tag = FanRole.Pump });
+            combo.Items.Add(new ComboBoxItem { Content = "Nicht belegt", Tag = FanRole.Unused });
             combo.SelectedItem = combo.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (FanRole)i.Tag! == row.Role) ?? combo.Items[0];
             combo.SelectionChanged += (_, _) =>
             {
@@ -190,7 +236,9 @@ public sealed partial class FanRoleAssignmentWindow : Window
 
     private void OnContinueClick(object sender, RoutedEventArgs e)
     {
-        Result = _rows.ToDictionary(r => r.Info.Id, r => r.IsCpu ? FanRole.Cpu : r.Role);
+        var roles = _rows.ToDictionary(r => r.Info.Id, r => r.IsCpu ? FanRole.Cpu : r.Role);
+        var coolingType = WaterCoolingRadio.IsChecked == true ? CpuCoolingType.Water : CpuCoolingType.Air;
+        Result = new FanRoleAssignmentResult(roles, coolingType, coolingType == CpuCoolingType.Water ? _pumpFanId : null);
         _closedHandled = true;
         DialogResult = true;
     }
@@ -202,3 +250,7 @@ public sealed partial class FanRoleAssignmentWindow : Window
         DialogResult = false;
     }
 }
+
+/// <summary>Ergebnis des Zuordnungs-Dialogs: Rollen je Lüfter-Id, gewählte CPU-Kühlungsart und — bei
+/// Wasserkühlung — der als Pumpe markierte Lüfterkanal.</summary>
+public sealed record FanRoleAssignmentResult(Dictionary<string, FanRole> Roles, CpuCoolingType CoolingType, string? PumpFanId);
