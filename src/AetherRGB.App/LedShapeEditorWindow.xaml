@@ -49,11 +49,19 @@
 
                 <StackPanel x:Name="CustomPanel" Margin="0,16,0,0">
                     <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,10"
-                               Text="Klicke die LEDs in der Reihenfolge an, in der sie am Gerät verdrahtet sind — das erste Pixel ist LED 1. Mit gedrückter Maustaste kannst du durchziehen, Rechtsklick entfernt eine LED. Wo auf der Matrix du zeichnest, ist egal." />
+                               Text="Klicke die LEDs in der Reihenfolge an, in der sie am Gerät verdrahtet sind — das erste Pixel ist LED 1. Mit gedrückter Maustaste kannst du durchziehen, Rechtsklick entfernt eine LED. Wo auf der Matrix du zeichnest, ist egal. Ab der ersten LED rastet der Stift im gewählten Raster ein — mehr Abstand geht, weniger nicht. So lassen sich gerade Linien und für eine Matrix auch Reihen sauber übereinander ziehen." />
                     <StackPanel Orientation="Horizontal">
                         <Button Content="Rückgängig" Margin="0,0,8,0" Click="OnUndoClick" />
                         <Button Content="Leeren" Click="OnClearClick" />
                     </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,16,0,2">
+                        <TextBlock Text="Raster (Mindestabstand)" Style="{StaticResource MutedText}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="GridSizeText" Text="4 Zellen" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <Slider x:Name="GridSizeSlider" Minimum="1" Maximum="20" Value="4" TickFrequency="1" IsSnapToTickEnabled="True"
+                            ValueChanged="OnGridSizeChanged"
+                            ToolTip="Mindestabstand zwischen zwei LEDs beim Zeichnen — die Matrix hat 100x100 Zellen. Standard: 4." />
 
                     <TextBlock Text="Hintergrundvorlage zum Nachzeichnen" Style="{StaticResource MutedText}" Margin="0,16,0,6" />
                     <ComboBox x:Name="BackgroundTemplateCombo" SelectedIndex="0" SelectionChanged="OnBackgroundTemplateChanged">

@@ -25,12 +25,14 @@ public partial class LedShapeEditorWindow : Window
     private readonly int _zoneIndex;
     private bool _drawing;
     private bool _initializing = true;
+    private int _gridSize = 4;
 
     private static readonly Brush CellFill = new SolidColorBrush(Color.FromRgb(0x7C, 0x5C, 0xFF));
     private static readonly Brush FirstFill = new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E));
     private static readonly Brush LastFill = new SolidColorBrush(Color.FromRgb(0xEF, 0x44, 0x44));
     private static readonly Brush GridMinor = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
     private static readonly Brush GridMajor = new SolidColorBrush(Color.FromArgb(0x60, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush GridSnap = new SolidColorBrush(Color.FromArgb(0x80, 0x7C, 0x5C, 0xFF));
     private static readonly Brush PathBrush = new SolidColorBrush(Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF));
     private static readonly Brush TemplateBrush = new SolidColorBrush(Color.FromArgb(0x50, 0x7C, 0x5C, 0xFF));
     private static readonly TimeSpan TapIdentifyDuration = TimeSpan.FromSeconds(3);
@@ -288,6 +290,23 @@ public partial class LedShapeEditorWindow : Window
             MatrixCanvas.Children.Add(new Line { X1 = i * Cell, Y1 = 0, X2 = i * Cell, Y2 = N * Cell, Stroke = brush, StrokeThickness = 0.5, IsHitTestVisible = false });
             MatrixCanvas.Children.Add(new Line { X1 = 0, Y1 = i * Cell, X2 = N * Cell, Y2 = i * Cell, Stroke = brush, StrokeThickness = 0.5, IsHitTestVisible = false });
         }
+
+        // Nur beim Freihand-Zeichnen: das Raster hervorheben, auf das der Stift beim Setzen/Ziehen einrastet.
+        if (SelectedKind == LedShapeKind.Custom && _gridSize > 1)
+        {
+            for (int i = 0; i <= N; i += _gridSize)
+            {
+                MatrixCanvas.Children.Add(new Line { X1 = i * Cell, Y1 = 0, X2 = i * Cell, Y2 = N * Cell, Stroke = GridSnap, StrokeThickness = 1, IsHitTestVisible = false });
+                MatrixCanvas.Children.Add(new Line { X1 = 0, Y1 = i * Cell, X2 = N * Cell, Y2 = i * Cell, Stroke = GridSnap, StrokeThickness = 1, IsHitTestVisible = false });
+            }
+        }
+    }
+
+    private void OnGridSizeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        _gridSize = Math.Max(1, (int)Math.Round(e.NewValue));
+        if (GridSizeText != null) GridSizeText.Text = $"{_gridSize} Zelle{(_gridSize == 1 ? "" : "n")}";
+        if (!_initializing) Redraw();
     }
 
     // ===================== Maus =====================
@@ -298,9 +317,21 @@ public partial class LedShapeEditorWindow : Window
         return x is >= 0 and < N && y is >= 0 and < N ? new LedPoint(x, y) : null;
     }
 
+    /// <summary>Wie <see cref="CellAt"/>, aber auf das Raster (<see cref="_gridSize"/>) eingerastet — darauf
+    /// setzt das Freihand-Zeichnen jede LED, damit gerade Linien/Reihen mit gleichmäßigem Abstand entstehen.</summary>
+    private LedPoint? SnappedCellAt(Point p)
+    {
+        double rawX = p.X / Cell, rawY = p.Y / Cell;
+        if (rawX < 0 || rawX >= N || rawY < 0 || rawY >= N) return null;
+        int grid = Math.Max(1, _gridSize);
+        int x = Math.Clamp((int)Math.Round(rawX / grid) * grid, 0, N - 1);
+        int y = Math.Clamp((int)Math.Round(rawY / grid) * grid, 0, N - 1);
+        return new LedPoint(x, y);
+    }
+
     private void OnMatrixLeftDown(object sender, MouseButtonEventArgs e)
     {
-        if (SelectedKind != LedShapeKind.Custom || CellAt(e.GetPosition(MatrixCanvas)) is not { } cell) return;
+        if (SelectedKind != LedShapeKind.Custom || SnappedCellAt(e.GetPosition(MatrixCanvas)) is not { } cell) return;
         _drawing = true;
         MatrixCanvas.CaptureMouse();
         bool added = TryAdd(cell);
@@ -322,7 +353,8 @@ public partial class LedShapeEditorWindow : Window
 
     private void OnMatrixMouseMove(object sender, MouseEventArgs e)
     {
-        var cell = CellAt(e.GetPosition(MatrixCanvas));
+        var pos = e.GetPosition(MatrixCanvas);
+        var cell = SelectedKind == LedShapeKind.Custom ? SnappedCellAt(pos) : CellAt(pos);
         if (cell is { } c)
         {
             int index = _customPoints.IndexOf(c);
@@ -331,10 +363,10 @@ public partial class LedShapeEditorWindow : Window
 
         if (!_drawing || cell is not { } target || _customPoints.Count == 0) return;
 
-        // Schnelle Mausbewegungen überspringen Zellen — die Lücke per Bresenham-Linie auffüllen,
-        // damit eine gezogene Linie lückenlos LED an LED reiht.
+        // Schnelle Mausbewegungen überspringen Rasterpunkte — die Lücke per Bresenham-Linie auf dem
+        // eingestellten Raster auffüllen, damit eine gezogene Linie lückenlos und gleichmäßig reiht.
         bool changed = false;
-        foreach (var p in LineCells(_customPoints[^1], target))
+        foreach (var p in GridLineCells(_customPoints[^1], target, _gridSize))
             if (TryAdd(p)) { changed = true; TapIdentify(_customPoints.Count - 1); }
         if (changed) Redraw();
     }
@@ -352,7 +384,7 @@ public partial class LedShapeEditorWindow : Window
 
     private void OnMatrixRightDown(object sender, MouseButtonEventArgs e)
     {
-        if (SelectedKind != LedShapeKind.Custom || CellAt(e.GetPosition(MatrixCanvas)) is not { } cell) return;
+        if (SelectedKind != LedShapeKind.Custom || SnappedCellAt(e.GetPosition(MatrixCanvas)) is not { } cell) return;
         if (_customPoints.Remove(cell)) Redraw();
     }
 
@@ -377,6 +409,24 @@ public partial class LedShapeEditorWindow : Window
             if (e2 >= dy) { err += dy; x0 += sx; }
             if (e2 <= dx) { err += dx; y0 += sy; }
         }
+    }
+
+    /// <summary>Wie <see cref="LineCells"/>, aber nur auf Punkten, die ein Vielfaches von <paramref name="grid"/>
+    /// sind — <paramref name="from"/>/<paramref name="to"/> müssen bereits darauf eingerastet sein
+    /// (siehe <see cref="SnappedCellAt"/>). So bleibt auch beim schnellen Ziehen jeder Zwischenpunkt exakt
+    /// im eingestellten Mindestabstand.</summary>
+    private static IEnumerable<LedPoint> GridLineCells(LedPoint from, LedPoint to, int grid)
+    {
+        grid = Math.Max(1, grid);
+        if (grid == 1)
+        {
+            foreach (var p in LineCells(from, to)) yield return p;
+            yield break;
+        }
+        var fromGrid = new LedPoint(from.X / grid, from.Y / grid);
+        var toGrid = new LedPoint(to.X / grid, to.Y / grid);
+        foreach (var g in LineCells(fromGrid, toGrid))
+            yield return new LedPoint(g.X * grid, g.Y * grid);
     }
 
     // ===================== Buttons =====================
