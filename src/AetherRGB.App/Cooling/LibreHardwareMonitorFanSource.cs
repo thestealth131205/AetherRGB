@@ -16,11 +16,17 @@ public sealed class LibreHardwareMonitorFanSource : IFanControlSource, ISensorSo
     private const string IdPrefix = "lhm/";
 
     private readonly object _lock = new();
+    // IsGpuEnabled = true, damit auch GPU-Hardware (inkl. etwaiger SensorType.Control-Kanal für den
+    // Grafikkartenlüfter) überhaupt erkannt wird — Detect()/Poll() unten iterieren bereits generisch über
+    // AllHardware() und brauchen dafür keine Änderung. Viele, vor allem NVIDIA-GPUs, lassen Software-
+    // Lüftersteuerung treiberseitig gar nicht zu — in dem Fall liefert Detect() für die GPU einfach keinen
+    // Control-Sensor, Temperatur-/Fan-Sensoren (RPM) funktionieren trotzdem meist weiter. Das ist kein Fehler.
     private readonly Computer _computer = new()
     {
         IsMotherboardEnabled = true,
         IsControllerEnabled = true,
         IsCpuEnabled = true,
+        IsGpuEnabled = true,
     };
     private readonly UpdateVisitor _visitor = new();
     private readonly HashSet<string> _touchedFanIds = new();

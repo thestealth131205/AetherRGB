@@ -41,6 +41,8 @@
                         ToolTip="Misst für jeden Lüfter die niedrigste Ansteuerung mit Drehzahlsignal und erzeugt daraus ein Effizient- und ein Leise-Profil (dauert ein bis zwei Minuten)." />
                 <ProgressBar x:Name="CalibrationBar" Height="6" Margin="0,8,0,0" Visibility="Collapsed" />
                 <TextBlock x:Name="CalibrationText" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed" />
+                <Button x:Name="CalibrateGpuButton" Content="🎮  GPU-Lüfter kalibrieren" Margin="0,8,0,0" Click="OnCalibrateGpuClick"
+                        ToolTip="Misst Minimum und GPU-Temperaturverlauf nur für Lüfter, deren Name „GPU“ enthält, und erzeugt daraus eine eigene, GPU-temperaturbasierte Kurve." />
                 <Button x:Name="RefreshButton" Content="↻  Lüfter neu einlesen" Margin="0,8,0,0" Click="OnRefreshClick" />
             </StackPanel>
             <ListBox x:Name="FanList" Style="{StaticResource DeviceListBox}" SelectionChanged="OnSelectionChanged" DisplayMemberPath="DisplayLabel" />

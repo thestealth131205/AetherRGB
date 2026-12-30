@@ -98,6 +98,46 @@ public sealed class CoolingService : IDisposable
         return await calibrator.RunAsync(cfg.Fans, cfg.CpuCoolingType, cfg.PumpFanId, progress, ct);
     }
 
+    /// <summary>Eigenständige, einfachere Kalibrierung für einen einzelnen GPU-Lüfter (siehe
+    /// <see cref="GpuFanCalibrator"/>) — anders als <see cref="CalibrateAsync"/> keine Rollenzuordnung, keine
+    /// Board-Temperatur, sondern direkt gegen die GPU-Temperatur. Liefert das fertige Profil inkl.
+    /// <see cref="FanProfileConfig.TempSensorId"/>, gesetzt auf die tatsächlich verwendete Sensor-Id aus dem
+    /// <c>SensorHub</c> — nur dieser Aufrufer kennt sie, <see cref="GpuFanCalibrator"/> selbst bleibt
+    /// Hub-unabhängig (bekommt nur eine Lese-Funktion).</summary>
+    public async Task<FanProfileConfig> CalibrateGpuFanAsync(string fanId, IProgress<GpuCalibrationProgress>? progress, CancellationToken ct)
+    {
+        if (_source is null) throw new InvalidOperationException("Kühlung ist nicht verbunden.");
+        using var _ = SuspendRegulation();
+
+        var gpuSensor = _hub.Snapshot.Values.FirstOrDefault(v =>
+            v.IsNumeric && v.Group == SensorGroups.Temperature && v.Name.Contains("GPU", StringComparison.OrdinalIgnoreCase));
+        if (gpuSensor is null)
+            throw new InvalidOperationException("Keine GPU-Temperatur gefunden — GPU-Lüfterkurve kann nicht erstellt werden.");
+        string sensorId = gpuSensor.Id;
+        double ReadGpuTemp() => (_hub.Get(sensorId) is { IsNumeric: true } r) ? r.Value!.Value : gpuSensor.Value!.Value;
+
+        var calibrator = new GpuFanCalibrator(_source, ReadGpuTemp);
+        var result = await calibrator.RunAsync(fanId, progress, ct);
+
+        var profile = new FanProfileConfig
+        {
+            FanId = fanId,
+            Mode = CoolingFanMode.Curve,
+            Curve = result.Curve,
+            TempSensorId = sensorId,
+            Calibrated = true,
+            LastCalibrationUtc = DateTime.UtcNow,
+            MeasuredMinPercent = result.MeasuredMinPercent,
+            HasRpmSignal = result.HasRpmSignal,
+        };
+
+        // Lüfter wieder auf seine Kurve bei der aktuellen GPU-Temperatur bringen (statt auf dem Test-Niveau).
+        try { _source.SetPercent(fanId, FanCurve.Evaluate(profile.Curve, ReadGpuTemp())); }
+        catch { /* im nächsten regulären Takt erneut versucht */ }
+
+        return profile;
+    }
+
     private double ReadCpuTemp()
     {
         var r = _hub.Snapshot.Values.FirstOrDefault(v =>

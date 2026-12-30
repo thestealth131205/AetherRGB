@@ -357,6 +357,70 @@ public sealed partial class CoolingWindow : Window
         }
     }
 
+    /// <summary>Separater, einfacherer Kalibrierungslauf nur für GPU-Lüfter (Name enthält "GPU") — ohne den
+    /// Rollenzuordnungs-Dialog, da ein GPU-Lüfter keine Rolle im Gehäuse hat und direkt gegen die
+    /// GPU-Temperatur kalibriert wird (siehe <see cref="CoolingService.CalibrateGpuFanAsync"/>).</summary>
+    private async void OnCalibrateGpuClick(object sender, RoutedEventArgs e)
+    {
+        if (!_service.IsAvailable)
+        {
+            MessageBox.Show(this, "Kühlung ist nicht verbunden — ohne Administratorrechte findet AetherRGB keine Lüfter.",
+                "Kühlung", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        var gpuFans = _service.Detect().Where(f => f.Controllable && f.Name.Contains("GPU", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (gpuFans.Count == 0)
+        {
+            MessageBox.Show(this,
+                "Kein steuerbarer GPU-Lüfter gefunden (viele Grafikkarten erlauben keine Software-Lüftersteuerung).",
+                "Kühlung", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        CalibrateButton.IsEnabled = false;
+        CalibrateGpuButton.IsEnabled = false;
+        RefreshButton.IsEnabled = false;
+        CalibrationBar.Visibility = Visibility.Visible;
+        CalibrationText.Visibility = Visibility.Visible;
+        _calibrationCts = new CancellationTokenSource();
+        try
+        {
+            foreach (var fan in gpuFans)
+            {
+                var progress = new Progress<GpuCalibrationProgress>(p =>
+                {
+                    CalibrationBar.Value = p.FractionDone * 100;
+                    CalibrationText.Text = $"{fan.Name}: {p.Text}";
+                });
+                var profile = await _service.CalibrateGpuFanAsync(fan.Id, progress, _calibrationCts.Token);
+                profile.DisplayName = fan.Name;
+                var idx = _config.Fans.FindIndex(f => f.FanId == fan.Id);
+                if (idx >= 0) _config.Fans[idx] = profile; else _config.Fans.Add(profile);
+            }
+            Persist();
+            RefreshFans();
+            LogMessage?.Invoke("Kühlung: GPU-Lüfter-Kalibrierung abgeschlossen.", LogLevel.Info);
+        }
+        catch (OperationCanceledException)
+        {
+            LogMessage?.Invoke("Kühlung: GPU-Kalibrierung abgebrochen.", LogLevel.Warning);
+        }
+        catch (Exception ex)
+        {
+            LogMessage?.Invoke("Kühlung: GPU-Kalibrierung fehlgeschlagen — " + ExceptionText.Describe(ex), LogLevel.Error);
+            MessageBox.Show(this, "GPU-Kalibrierung fehlgeschlagen:\n" + ExceptionText.Describe(ex), "Kühlung", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            CalibrateButton.IsEnabled = true;
+            CalibrateGpuButton.IsEnabled = true;
+            RefreshButton.IsEnabled = true;
+            CalibrationBar.Visibility = Visibility.Collapsed;
+            CalibrationText.Visibility = Visibility.Collapsed;
+            _calibrationCts = null;
+        }
+    }
+
     private void OnRefreshClick(object sender, RoutedEventArgs e) => RefreshFans();
 
     private void OnEnabledChanged(object sender, RoutedEventArgs e)

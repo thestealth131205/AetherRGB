@@ -306,7 +306,9 @@ public sealed class FanCalibrator
     /// sortierte, streng nicht-fallende Kurve (Aufgabe 3, Schritt 4): niedrigere gemessene Temperatur = die
     /// Ansteuerung, die zu dieser Temperatur geführt hat. Ergänzt Extrapolationspunkte bei 0 °C (niedrigste
     /// gemessene Ansteuerung) und 100 °C (höchste).</summary>
-    private static List<FanCurvePointConfig> BuildCurveFromMeasurements(List<(int Percent, double TempC)> measurements)
+    /// <summary>Intern statt privat, damit <see cref="GpuFanCalibrator"/> (eigene, einfachere Kalibrierung für
+    /// den GPU-Lüfter, siehe dort) dieselbe Kurvenlogik wiederverwendet, statt sie zu duplizieren.</summary>
+    internal static List<FanCurvePointConfig> BuildCurveFromMeasurements(List<(int Percent, double TempC)> measurements)
     {
         if (measurements.Count == 0) return FanCurve.Default();
         var sorted = measurements.OrderBy(m => m.TempC).ToList();
