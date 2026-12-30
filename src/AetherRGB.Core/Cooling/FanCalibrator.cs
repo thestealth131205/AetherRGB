@@ -67,11 +67,26 @@ public sealed class FanCalibrator
     /// übernimmt, falls die Erkennung falsch läge.</summary>
     public static int SafeOffPercent(bool hasCpuFan) => hasCpuFan ? 0 : 30;
 
+    public Task<FanCalibrationResult> RunAsync(IReadOnlyList<FanProfileConfig> existing,
+        IProgress<CalibrationProgress>? progress, CancellationToken ct) =>
+        RunAsync(existing, CpuCoolingType.Air, null, progress, ct);
+
+    /// <param name="coolingType">Luft- oder Wasserkühlung, siehe <c>FanRoleAssignmentWindow</c>. Bei
+    /// Wasserkühlung werden Radiator-Lüfter und die Pumpe während der Case-Lüfter-Tests (Phase 2) fest
+    /// gehalten statt einzeln getestet — siehe Klassenkommentar.</param>
+    /// <param name="pumpFanId">Lüfterkanal der Pumpe (nur bei <see cref="CpuCoolingType.Water"/> relevant).</param>
     public async Task<FanCalibrationResult> RunAsync(IReadOnlyList<FanProfileConfig> existing,
+        CpuCoolingType coolingType, string? pumpFanId,
         IProgress<CalibrationProgress>? progress, CancellationToken ct)
     {
+        bool isWater = coolingType == CpuCoolingType.Water;
         var fans = _source.Detect().Where(f => f.Controllable).ToList();
         var roleOf = fans.ToDictionary(f => f.Id, f => existing.FirstOrDefault(p => p.FanId == f.Id)?.Role ?? FanRole.Unknown);
+
+        // Nicht belegte Header komplett ausschließen — sie sollen weder beim Minimalsignal-Test mitlaufen
+        // noch je angesteuert werden.
+        fans = fans.Where(f => roleOf[f.Id] != FanRole.Unused).ToList();
+
         var minPercent = new Dictionary<string, int?>();
         var hasSignal = new Dictionary<string, bool>();
         foreach (var fan in fans) { minPercent[fan.Id] = null; hasSignal[fan.Id] = false; }
@@ -118,12 +133,23 @@ public sealed class FanCalibrator
             _source.SetPercent(fan.Id, safeOff);
         }
 
+        // Bei Wasserkühlung übernehmen die Radiator-Lüfter (plus ggf. ein eigener CPU-Header einer AIO) die
+        // CPU-Kühlung und werden zusammen mit der Pumpe während der ganzen Case-Lüfter-Testreihe auf einem
+        // festen Wert gehalten statt einzeln hochgefahren — siehe BuildFixedWaterLevels().
+        var waterFixed = isWater ? BuildFixedWaterLevels(fans, roleOf, pumpFanId, minPercent) : null;
+
         // Testreihenfolge: Radiator -> Exhaust -> Intake -> Unknown, je aufsteigend nach MeasuredMinPercent.
+        // Bei Wasserkühlung fliegen Radiator-Lüfter und die Pumpe aus der Testreihe heraus (siehe oben).
         var testOrder = fans
             .Where(f => f.Id != cpuFan?.Id)
+            .Where(f => waterFixed is null || !waterFixed.ContainsKey(f.Id))
             .OrderBy(f => RolePriority(roleOf[f.Id]))
             .ThenBy(f => minPercent[f.Id] ?? int.MaxValue)
             .ToList();
+
+        if (waterFixed is not null)
+            foreach (var (fanId, level) in waterFixed)
+                _source.SetPercent(fanId, level);
 
         var steps = new List<FanCalibrationStepResult>();
         for (int i = 0; i < testOrder.Count; i++)
@@ -158,6 +184,9 @@ public sealed class FanCalibrator
             _source.SetPercent(fan.Id, 90);
             foreach (var (activeId, level) in activeLevel)
                 _source.SetPercent(activeId, level); // bereits getestete Lüfter bleiben wie zuvor eingestellt
+            if (waterFixed is not null)
+                foreach (var (fanId, level) in waterFixed)
+                    _source.SetPercent(fanId, level); // Radiator/Pumpe dürfen währenddessen nicht abdriften
 
             progress?.Report(new CalibrationProgress(CalibrationPhase.ThermalResponse,
                 $"Messe Kühleffekt von {fan.Name} bei 90 % …",
@@ -186,6 +215,21 @@ public sealed class FanCalibrator
         progress?.Report(new CalibrationProgress(CalibrationPhase.Done,
             $"Kalibrierung fertig — Mindestansteuerung: {string.Join(", ", result.Select(r => r.DisplayName + " " + (r.MeasuredMinPercent?.ToString() + " %" ?? "kein Signal")))}.", 1.0));
         return new FanCalibrationResult(result, steps);
+    }
+
+    /// <summary>Feste Ansteuerung für Radiator-Lüfter (10 %) und Pumpe (mindestens 30 %, oder ihr gemessenes
+    /// Minimum, falls höher) während der Case-Lüfter-Testreihe bei Wasserkühlung — siehe Klassenkommentar/CLAUDE.md
+    /// Aufgabe 2. Leeres Ergebnis, falls weder ein Radiator-Lüfter noch eine Pumpe zugeordnet wurde.</summary>
+    private static Dictionary<string, int> BuildFixedWaterLevels(List<FanInfo> fans, Dictionary<string, FanRole> roleOf,
+        string? pumpFanId, Dictionary<string, int?> minPercent)
+    {
+        var fixedLevels = new Dictionary<string, int>();
+        foreach (var fan in fans)
+            if (roleOf[fan.Id] == FanRole.Radiator)
+                fixedLevels[fan.Id] = 10;
+        if (pumpFanId is not null && fans.Any(f => f.Id == pumpFanId))
+            fixedLevels[pumpFanId] = Math.Max(30, minPercent.GetValueOrDefault(pumpFanId) ?? 30);
+        return fixedLevels;
     }
 
     private static int RolePriority(FanRole role) => role switch

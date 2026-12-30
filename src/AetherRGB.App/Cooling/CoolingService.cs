@@ -93,8 +93,9 @@ public sealed class CoolingService : IDisposable
     {
         if (_source is null) throw new InvalidOperationException("Kühlung ist nicht verbunden.");
         using var _ = SuspendRegulation();
+        var cfg = _config();
         var calibrator = new FanCalibrator(_source, ReadCpuTemp, ReadBoardTemp);
-        return await calibrator.RunAsync(_config().Fans, progress, ct);
+        return await calibrator.RunAsync(cfg.Fans, cfg.CpuCoolingType, cfg.PumpFanId, progress, ct);
     }
 
     private double ReadCpuTemp()
