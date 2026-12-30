@@ -155,16 +155,44 @@ public sealed class LibreHardwareMonitorFanSource : IFanControlSource, ISensorSo
             if (!_opened) return Array.Empty<SensorReading>();
             _computer.Accept(_visitor);
             var result = new List<SensorReading>();
+            var rpmValues = new List<double>();
+            var pctValues = new List<double>();
             foreach (var hw in AllHardware(_computer.Hardware))
             {
                 foreach (var sensor in hw.Sensors)
                 {
-                    if (sensor.SensorType != SensorType.Temperature || sensor.Value is not { } v || !float.IsFinite(v)) continue;
-                    string id = IdPrefix + "temp/" + sensor.Identifier;
-                    string name = hw.HardwareType == HardwareType.Cpu ? $"CPU — {sensor.Name}" : $"{hw.Name} — {sensor.Name}";
-                    result.Add(new SensorReading(id, name, SensorGroups.Temperature, "°C", v));
+                    if (sensor.SensorType == SensorType.Temperature && sensor.Value is { } vTemp && float.IsFinite(vTemp))
+                    {
+                        string id = IdPrefix + "temp/" + sensor.Identifier;
+                        string name = hw.HardwareType == HardwareType.Cpu ? $"CPU — {sensor.Name}" : $"{hw.Name} — {sensor.Name}";
+                        result.Add(new SensorReading(id, name, SensorGroups.Temperature, "°C", vTemp));
+                    }
+                    else if (sensor.SensorType == SensorType.Fan && sensor.Value is { } vFan && float.IsFinite(vFan))
+                    {
+                        // Drehzahl (RPM) — unabhängig davon, ob der Kanal auch per SensorType.Control steuerbar ist,
+                        // damit auch reine Tacho-Kanäle (z. B. ein per BIOS geregelter Lüfter) im Sensor-Panel auftauchen.
+                        string name = hw.Name == sensor.Name ? sensor.Name : $"{hw.Name} — {sensor.Name}";
+                        result.Add(new SensorReading(IdPrefix + "fan/" + sensor.Identifier, name, SensorGroups.Fan, "RPM", vFan));
+                        if (vFan > 0) rpmValues.Add(vFan);
+                    }
+                    else if (sensor.SensorType == SensorType.Control && sensor.Value is { } vCtrl && float.IsFinite(vCtrl))
+                    {
+                        // Ansteuerung in % — der Control-Sensor-Wert ist bereits in Prozent (siehe Detect()).
+                        string name = hw.Name == sensor.Name ? sensor.Name : $"{hw.Name} — {sensor.Name}";
+                        result.Add(new SensorReading(IdPrefix + "fanpct/" + sensor.Identifier, name + " (%)", SensorGroups.Fan, "%", vCtrl));
+                        // Für den Durchschnitt nur Kanäle zählen, deren zugehöriger Tacho (gleicher Index) gerade
+                        // tatsächlich dreht — ansonsten würde ein angesteuerter, aber (noch) stehender Lüfter den
+                        // Ansteuerungs-Durchschnitt verfälschen, obwohl "Ø Drehzahl" ihn konsequent ausschließt.
+                        var rpmSensor = hw.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Fan && s.Index == sensor.Index);
+                        if (rpmSensor?.Value is { } pairedRpm && pairedRpm > 0)
+                            pctValues.Add(vCtrl);
+                    }
                 }
             }
+            if (rpmValues.Count > 0)
+                result.Add(new SensorReading(IdPrefix + "fan/avg", "Lüfter Ø Drehzahl", SensorGroups.Fan, "RPM", rpmValues.Average()));
+            if (pctValues.Count > 0)
+                result.Add(new SensorReading(IdPrefix + "fanpct/avg", "Lüfter Ø Ansteuerung", SensorGroups.Fan, "%", pctValues.Average()));
             return result;
         }
     }
