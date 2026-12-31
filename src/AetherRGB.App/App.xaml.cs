@@ -30,6 +30,14 @@ public partial class App : Application
         // Dunkle Titelleiste für jedes Fenster der App (Windows 10 1809+ / 11), passend zum Design.
         EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
             new RoutedEventHandler((s, _) => UseDarkTitleBar((Window)s)));
+        // Bei 150 % Windows-Skalierung o. ä. passen die Fenster sonst nicht auf kleinere Bildschirme (Laptop).
+        EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
+            new RoutedEventHandler((s, _) =>
+            {
+                var w = (Window)s;
+                WindowFit.FitToWorkArea(w);
+                w.StateChanged += (_, _) => { if (w.WindowState == WindowState.Normal) WindowFit.FitToWorkArea(w); };
+            }));
 
         base.OnStartup(e);
 
