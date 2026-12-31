@@ -41,6 +41,8 @@ public sealed partial class CoolingWindow : Window
         _service = service;
         _config = config;
         EnabledCheck.IsChecked = config.Enabled;
+        RadiatorDecoupledCheck.IsChecked = config.RadiatorDecoupled;
+        RadiatorDecoupledPanel.Visibility = config.CpuCoolingType == CpuCoolingType.Water ? Visibility.Visible : Visibility.Collapsed;
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _timer.Tick += (_, _) => RefreshLive();
         Loaded += (_, _) => { RefreshFans(); _timer.Start(); };
@@ -290,6 +292,7 @@ public sealed partial class CoolingWindow : Window
         }
         _config.CpuCoolingType = roleResult.CoolingType;
         _config.PumpFanId = roleResult.PumpFanId;
+        RadiatorDecoupledPanel.Visibility = _config.CpuCoolingType == CpuCoolingType.Water ? Visibility.Visible : Visibility.Collapsed;
         Persist();
 
         LogMessage?.Invoke("Kühlung: Kalibrierung misst die Kühlwirkung anhand von: " + _service.DescribeBoardTempSource() + ".", LogLevel.Info);
@@ -426,6 +429,13 @@ public sealed partial class CoolingWindow : Window
     private void OnEnabledChanged(object sender, RoutedEventArgs e)
     {
         _config.Enabled = EnabledCheck.IsChecked == true;
+        Persist();
+        _service.Apply();
+    }
+
+    private void OnRadiatorDecoupledChanged(object sender, RoutedEventArgs e)
+    {
+        _config.RadiatorDecoupled = RadiatorDecoupledCheck.IsChecked == true;
         Persist();
         _service.Apply();
     }

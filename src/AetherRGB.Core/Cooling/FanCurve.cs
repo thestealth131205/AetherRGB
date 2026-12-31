@@ -36,6 +36,18 @@ public static class FanCurve
         new FanCurvePointConfig { TempC = 100, Percent = 100 },
     };
 
+    /// <summary>Grundprofil für die entkoppelte Radiator-/Pumpenregelung (<see cref="Config.CoolingConfig.RadiatorDecoupled"/>):
+    /// Stützpunkte CPU-Leistungsaufnahme in Watt → Prozent. Vorsichtig geschätzt, da ohne Kalibrierung die
+    /// tatsächliche TDP/PL1/PL2 der CPU unbekannt ist — bis 30 W (Idle) 40 %, ab 150 W (Volllast bei den meisten
+    /// aktuellen Desktop-CPUs) 100 %.</summary>
+    public static List<FanCurvePointConfig> DefaultPower() => new()
+    {
+        new FanCurvePointConfig { TempC = 0, Percent = 40 },
+        new FanCurvePointConfig { TempC = 30, Percent = 40 },
+        new FanCurvePointConfig { TempC = 150, Percent = 100 },
+        new FanCurvePointConfig { TempC = 250, Percent = 100 },
+    };
+
     /// <summary>Auf Effizienz ausgelegt: dreht früher hoch, hält die Temperatur niedriger. <paramref name="minPercent"/>
     /// ist die gemessene (oder angenommene) niedrigste Ansteuerung mit Drehzahlsignal.</summary>
     public static List<FanCurvePointConfig> GenerateEfficient(int minPercent, double safeCeilingC)

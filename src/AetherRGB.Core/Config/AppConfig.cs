@@ -410,6 +410,12 @@ public sealed class FanProfileConfig
     /// steuert. Leer = automatisch die erste gefundene CPU-Temperatur.</summary>
     public string TempSensorId { get; set; } = "";
 
+    /// <summary>Nur für Radiator-/Pumpen-Lüfter bei entkoppelter Wasserkühlungsregelung
+    /// (<see cref="CoolingConfig.RadiatorDecoupled"/>): Stützpunkte CPU-Leistungsaufnahme in Watt → Prozent,
+    /// ausgewertet über <see cref="Cooling.FanCurve.Evaluate"/> genau wie die temperaturbasierte <see cref="Curve"/>
+    /// — der Feldname <c>TempC</c> im Stützpunkt ist dabei als Watt zu lesen.</summary>
+    public List<FanCurvePointConfig> PowerCurve { get; set; } = Cooling.FanCurve.DefaultPower();
+
     /// <summary>Niedrigste Ansteuerung in %, bei der der Lüfter laut Kalibrierung ein Drehzahlsignal liefert.
     /// <c>null</c> = nicht kalibriert.</summary>
     public int? MeasuredMinPercent { get; set; }
@@ -448,6 +454,12 @@ public sealed class CoolingConfig
     /// <summary>Welcher erkannte Lüfterkanal (<see cref="Cooling.FanInfo.Id"/>) die Pumpe einer Wasserkühlung
     /// ist. <c>null</c> = keine/unbekannt (nur relevant bei <see cref="CpuCoolingType.Water"/>).</summary>
     public string? PumpFanId { get; set; }
+
+    /// <summary>Nur bei <see cref="CpuCoolingType.Water"/>: Radiator-Lüfter und Pumpe folgen nicht der
+    /// Temperaturkurve wie die übrigen Gehäuselüfter, sondern einer eigenen, auf die CPU-Leistungsaufnahme
+    /// bezogenen Kurve (<see cref="FanProfileConfig.PowerCurve"/>) — reagiert schneller, weil die Leistung
+    /// schon ansteigt, bevor sich die Wärme überhaupt im Wasser/Gehäuse bemerkbar macht.</summary>
+    public bool RadiatorDecoupled { get; set; }
 }
 
 public sealed class AppConfig

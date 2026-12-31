@@ -175,6 +175,14 @@ public sealed class LibreHardwareMonitorFanSource : IFanControlSource, ISensorSo
                         result.Add(new SensorReading(IdPrefix + "fan/" + sensor.Identifier, name, SensorGroups.Fan, "RPM", vFan));
                         if (vFan > 0) rpmValues.Add(vFan);
                     }
+                    else if (sensor.SensorType == SensorType.Power && sensor.Value is { } vPwr && float.IsFinite(vPwr))
+                    {
+                        // CPU-Paketleistung — Grundlage für die entkoppelte Radiator-/Pumpenkurve
+                        // (CoolingConfig.RadiatorDecoupled), die auf die Leistungsaufnahme statt auf die
+                        // (nachlaufende) Temperatur reagiert.
+                        string name = hw.Name == sensor.Name ? sensor.Name : $"{hw.Name} — {sensor.Name}";
+                        result.Add(new SensorReading(IdPrefix + "power/" + sensor.Identifier, name, SensorGroups.Power, "W", vPwr));
+                    }
                     else if (sensor.SensorType == SensorType.Control && sensor.Value is { } vCtrl && float.IsFinite(vCtrl))
                     {
                         // Ansteuerung in % — der Control-Sensor-Wert ist bereits in Prozent (siehe Detect()).

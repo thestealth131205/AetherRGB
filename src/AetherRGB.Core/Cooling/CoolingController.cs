@@ -100,6 +100,7 @@ public sealed class CoolingController : IDisposable
         LastFans = fans;
 
         bool gpuBoost = IsGpuBoostActive();
+        bool waterDecoupled = cfg.CpuCoolingType == CpuCoolingType.Water && cfg.RadiatorDecoupled;
 
         foreach (var fan in fans)
         {
@@ -107,11 +108,20 @@ public sealed class CoolingController : IDisposable
             var profile = cfg.Fans.FirstOrDefault(f => f.FanId == fan.Id);
             if (profile is null) continue; // noch nie im Fenster gesehen -> unverändert lassen
 
-            int target = profile.Mode == CoolingFanMode.Manual
-                ? profile.ManualPercent
-                : FanCurve.Evaluate(profile.Curve, ReadTemp(profile));
+            bool decoupled = waterDecoupled && profile.Mode != CoolingFanMode.Manual &&
+                              (profile.Role == FanRole.Radiator || profile.Role == FanRole.Pump);
 
-            if (gpuBoost && profile.Mode != CoolingFanMode.Manual)
+            int target;
+            if (profile.Mode == CoolingFanMode.Manual)
+                target = profile.ManualPercent;
+            else if (decoupled)
+                target = FanCurve.Evaluate(profile.PowerCurve, ReadCpuPower());
+            else
+                target = FanCurve.Evaluate(profile.Curve, ReadTemp(profile));
+
+            // Der Leistungsbezug reagiert schon bevor die Wärme das Gehäuse/Wasser erreicht — ein zusätzlicher
+            // Boost anhand der (nachlaufenden) GPU-Temperatur/-Last würde diesen Vorteil wieder zunichtemachen.
+            if (gpuBoost && profile.Mode != CoolingFanMode.Manual && !decoupled)
                 target = Math.Clamp(target + GpuBoostPercent, 0, 100);
 
             if (!_currentPercent.TryGetValue(fan.Id, out var current))
@@ -170,6 +180,28 @@ public sealed class CoolingController : IDisposable
         if (cpu is not null) return cpu.Value!.Value;
         var any = _hub.Snapshot.Values.FirstOrDefault(v => v.IsNumeric && v.Group == SensorGroups.Temperature);
         return any?.Value ?? 50;
+    }
+
+    private bool _cpuPowerMissingLogged;
+
+    /// <summary>CPU-Leistungsaufnahme in Watt für die entkoppelte Radiator-/Pumpenkurve — die erste gefundene
+    /// Leistungsmessung, deren Name auf die CPU/das Package hindeutet. Ohne passenden Sensor (z. B. CPU ohne
+    /// RAPL-Unterstützung, oder LibreHardwareMonitor ohne Adminrechte) 0 W, damit die Kurve auf ihr Minimum
+    /// fällt statt grundlos hochzudrehen — das wird einmalig geloggt, nicht bei jedem Takt.</summary>
+    private double ReadCpuPower()
+    {
+        var power = _hub.Snapshot.Values.FirstOrDefault(v =>
+            v.IsNumeric && v.Group == SensorGroups.Power &&
+            (v.Id.Contains("cpu", StringComparison.OrdinalIgnoreCase) || v.Name.Contains("CPU", StringComparison.OrdinalIgnoreCase)
+             || v.Name.Contains("Package", StringComparison.OrdinalIgnoreCase)));
+        if (power is not null) { _cpuPowerMissingLogged = false; return power.Value!.Value; }
+
+        if (!_cpuPowerMissingLogged)
+        {
+            Log?.Invoke(LogLevel.Warning, "Kühlung: Kein CPU-Leistungssensor gefunden — Radiator/Pumpe (entkoppelt) bleiben auf Minimum, bis einer verfügbar ist.");
+            _cpuPowerMissingLogged = true;
+        }
+        return 0;
     }
 
     public void Dispose()
