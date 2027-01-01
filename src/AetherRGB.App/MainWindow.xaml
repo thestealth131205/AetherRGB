@@ -227,6 +227,22 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- PREYON Long Claw -->
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <CheckBox x:Name="PreyonEnabledCheck" Content="PREYON Long Claw (Tastatur, Protokoll noch nicht bekannt)" FontWeight="SemiBold" />
+                                <TextBlock Text="Alternative zur Zuoya X51 — je nach angeschlossener Hardware wird bei „Geräte suchen“ automatisch die passende aktiviert. Vendor-/Produkt-ID und Byte-Layout sind noch unbekannt, daher steuert dieser Provider aktuell keine LEDs an. Zuerst hier die Hardware-ID eintragen (Geräte-Manager → Eigenschaften → Details → Hardware-IDs, „VID_xxxx&amp;PID_xxxx“) und auf „Suchen/Diagnose“ klicken — das Log zeigt dann alle HID-Interfaces dieses Geräts, die für die fertige Protokoll-Umsetzung gebraucht werden."
+                                           Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,10" />
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                    <TextBlock Text="Vendor-ID (hex):" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <TextBox x:Name="PreyonVendorIdBox" Width="70" Margin="0,0,16,0" />
+                                    <TextBlock Text="Produkt-ID (hex, leer = alle unter der Vendor-ID):" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <TextBox x:Name="PreyonProductIdBox" Width="70" />
+                                </StackPanel>
+                                <Button x:Name="PreyonTestButton" Content="Suchen/Diagnose (sendet nichts an das Gerät)" HorizontalAlignment="Left" Click="OnPreyonTestClick" />
+                            </StackPanel>
+                        </Border>
+
                         <!-- Nollie-ARGB-Hub -->
                         <Border Style="{StaticResource Card}">
                             <StackPanel>

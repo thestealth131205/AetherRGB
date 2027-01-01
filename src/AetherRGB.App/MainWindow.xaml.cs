@@ -39,6 +39,7 @@ using AetherRGB.Providers.AsRockSmbus;
 using AetherRGB.Providers.FanBus;
 using AetherRGB.Providers.EneSmbus;
 using AetherRGB.Providers.ZuoyaX51;
+using AetherRGB.Providers.PreyonLongClaw;
 using AetherRGB.Providers.ThinkPad;
 using AetherRGB.Providers.Wled;
 
@@ -93,6 +94,7 @@ public partial class MainWindow : Window
     private EneDramDeviceProvider? _eneDramProvider;
     private ZuoyaX51DeviceProvider? _zuoyaProvider;
     private readonly ZuoyaStore _zuoyaStore = ZuoyaStore.LoadOrCreate();
+    private PreyonLongClawDeviceProvider? _preyonProvider;
     private readonly MsiBoardInfo? _msiBoard = MsiBoardDetector.Detect();
     private readonly RepairService _repair = new();
     private readonly UpdateChecker _updateChecker = new();
@@ -484,6 +486,19 @@ public partial class MainWindow : Window
             _registry.Register(_zuoyaProvider);
         }
 
+        // PREYON Long Claw: Alternative zur Zuoya X51, je nach erkannter Hardware aktiviert
+        // (siehe DetectableProviders) — Protokoll noch nicht implementiert, siehe
+        // AetherRGB.Providers.PreyonLongClaw.PreyonLongClawProtocol.
+        if (_config.PreyonLongClaw.Enabled)
+        {
+            _preyonProvider = new PreyonLongClawDeviceProvider
+            {
+                VendorIdOverride = _config.PreyonLongClaw.VendorIdOverride,
+                ProductIdOverride = _config.PreyonLongClaw.ProductIdOverride
+            };
+            _registry.Register(_preyonProvider);
+        }
+
         if (_config.ThinkPadBacklight.Enabled)
             _registry.Register(new ThinkPadBacklightDeviceProvider());
 
@@ -634,6 +649,15 @@ public partial class MainWindow : Window
             () => new ThinkPadBacklightDeviceProvider()),
         new("zuoyax51", "Zuoya-X51-Tastatur", true, () => _config.ZuoyaX51.Enabled, () => _config.ZuoyaX51.Enabled = true,
             () => new ZuoyaX51DeviceProvider(_zuoyaStore) { MaxFps = _config.ZuoyaX51.MaxFps }),
+        // Alternative zur Zuoya X51 — solange die Vendor-ID unbekannt ist (0), findet die Prüfung nichts
+        // und schaltet nichts fälschlich ein; sobald VendorIdOverride in den Einstellungen gesetzt ist,
+        // greift dieselbe automatische Erkennung wie bei den anderen Geräteklassen.
+        new("preyonlongclaw", "PREYON Long Claw", true, () => _config.PreyonLongClaw.Enabled, () => _config.PreyonLongClaw.Enabled = true,
+            () => new PreyonLongClawDeviceProvider
+            {
+                VendorIdOverride = _config.PreyonLongClaw.VendorIdOverride,
+                ProductIdOverride = _config.PreyonLongClaw.ProductIdOverride
+            }),
         new("openrgb", "OpenRGB-Server", false, () => _config.OpenRgb.Enabled, () => _config.OpenRgb.Enabled = true,
             () => new OpenRgbDeviceProvider(_config.OpenRgb.Host, _config.OpenRgb.Port)),
     };
@@ -747,6 +771,10 @@ public partial class MainWindow : Window
         RedragonVendorIdBox.Text = _config.Redragon.VendorIdOverride > 0 ? $"{_config.Redragon.VendorIdOverride:X4}" : "";
         RedragonProductIdBox.Text = _config.Redragon.ProductIdOverride > 0 ? $"{_config.Redragon.ProductIdOverride:X4}" : "";
 
+        PreyonEnabledCheck.IsChecked = _config.PreyonLongClaw.Enabled;
+        PreyonVendorIdBox.Text = _config.PreyonLongClaw.VendorIdOverride > 0 ? $"{_config.PreyonLongClaw.VendorIdOverride:X4}" : "";
+        PreyonProductIdBox.Text = _config.PreyonLongClaw.ProductIdOverride > 0 ? $"{_config.PreyonLongClaw.ProductIdOverride:X4}" : "";
+
         NollieEnabledCheck.IsChecked = _config.Nollie.Enabled;
         NollieLedsPerChannelBox.Text = _config.Nollie.LedsPerChannelOverride > 0 ? _config.Nollie.LedsPerChannelOverride.ToString() : "";
         NollieFpsSlider.Value = Math.Clamp(_config.Nollie.TargetFps, 1, 80);
@@ -837,6 +865,10 @@ public partial class MainWindow : Window
         _config.Redragon.Enabled = RedragonEnabledCheck.IsChecked == true;
         _config.Redragon.VendorIdOverride = int.TryParse(RedragonVendorIdBox.Text.Trim(), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var redVid) ? redVid : 0;
         _config.Redragon.ProductIdOverride = int.TryParse(RedragonProductIdBox.Text.Trim(), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var redPid) ? redPid : 0;
+
+        _config.PreyonLongClaw.Enabled = PreyonEnabledCheck.IsChecked == true;
+        _config.PreyonLongClaw.VendorIdOverride = int.TryParse(PreyonVendorIdBox.Text.Trim(), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var preyonVid) ? preyonVid : 0;
+        _config.PreyonLongClaw.ProductIdOverride = int.TryParse(PreyonProductIdBox.Text.Trim(), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var preyonPid) ? preyonPid : 0;
 
         _config.Nollie.Enabled = NollieEnabledCheck.IsChecked == true;
         _config.Nollie.LedsPerChannelOverride = int.TryParse(NollieLedsPerChannelBox.Text.Trim(), out var nollieLeds) && nollieLeds > 0 ? nollieLeds : 0;
@@ -1561,6 +1593,36 @@ public partial class MainWindow : Window
                 : "Redragon-HID-Test: keine sichtbare Reaktion — vermutlich falsches HID-Interface getroffen " +
                   "oder Modell nicht in RedragonHidTransport.KnownProductIds gelistet; Produkt-ID-Override prüfen.");
         }
+    }
+
+    // ===================== PREYON-Long-Claw-Diagnose =====================
+
+    /// <summary>Sendet absichtlich nichts an das Gerät — das Protokoll ist noch nicht bekannt
+    /// (siehe PreyonLongClawProtocol.cs). Der Zweck ist, die HID-Interfaces der eingetragenen
+    /// Vendor-/Produkt-ID ins Log zu schreiben, damit sich daraus die spätere Protokoll-Umsetzung
+    /// ableiten lässt, sobald eine USB-Capture/Original-Software zur Verfügung steht.</summary>
+    private async void OnPreyonTestClick(object sender, RoutedEventArgs e)
+    {
+        var provider = new PreyonLongClawDeviceProvider
+        {
+            VendorIdOverride = int.TryParse(PreyonVendorIdBox.Text.Trim(), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var vid) ? vid : 0,
+            ProductIdOverride = int.TryParse(PreyonProductIdBox.Text.Trim(), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var pid) ? pid : 0
+        };
+        provider.Log += (level, msg) => Log("[preyonlongclaw] " + msg, level);
+
+        if (provider.VendorIdOverride <= 0)
+        {
+            MessageBox.Show(this, "Bitte zuerst die Vendor-ID eintragen (Geräte-Manager → Eigenschaften → " +
+                "Details → Hardware-IDs, \"VID_xxxx&PID_xxxx\").",
+                "AetherRGB — PREYON Long Claw", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        await provider.ConnectAsync();
+        await provider.DisposeAsync();
+        MessageBox.Show(this, "Diagnose abgeschlossen — Details (gefundene HID-Interfaces) siehe Log unten. " +
+            "Es wurde nichts an das Gerät gesendet.",
+            "AetherRGB — PREYON Long Claw", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     // ===================== Nollie-ARGB-Hub-Test =====================

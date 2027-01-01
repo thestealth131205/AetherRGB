@@ -359,6 +359,20 @@ public sealed class ZuoyaX51Config
     public int MaxFps { get; set; } = 20;
 }
 
+/// <summary>PREYON-Long-Claw-Tastatur: Alternative zur Zuoya X51 — je nach erkannter Hardware wird bei
+/// der Gerätesuche automatisch die eine oder die andere aktiviert (siehe DetectableProviders in
+/// MainWindow.xaml.cs). Protokoll noch nicht verifiziert, siehe
+/// <see cref="AetherRGB.Providers.PreyonLongClaw.PreyonLongClawProtocol"/> — <see cref="VendorIdOverride"/>/
+/// <see cref="ProductIdOverride"/> dienen vorerst nur der Diagnose (HID-Interfaces loggen), bis die echte
+/// Hardware-ID und das Byte-Layout feststehen.</summary>
+public sealed class PreyonLongClawConfig
+{
+    public bool Enabled { get; set; }
+    public int VendorIdOverride { get; set; }
+    public int ProductIdOverride { get; set; }
+    public int MaxFps { get; set; } = 20;
+}
+
 public enum CoolingFanMode
 {
     /// <summary>Feste Ansteuerung (<see cref="FanProfileConfig.ManualPercent"/>), unabhängig von der Temperatur.</summary>
@@ -488,6 +502,7 @@ public sealed class AppConfig
     public FanBusConfig FanBus { get; set; } = new();
     public EneDramConfig EneDram { get; set; } = new();
     public ZuoyaX51Config ZuoyaX51 { get; set; } = new();
+    public PreyonLongClawConfig PreyonLongClaw { get; set; } = new();
     public ScreenSyncConfig ScreenSync { get; set; } = new();
     public SensorPanelConfig SensorPanel { get; set; } = new();
     public CoolingConfig Cooling { get; set; } = new();

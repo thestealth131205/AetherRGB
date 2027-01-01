@@ -48,6 +48,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AetherRGB.Providers.EneSmbu
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AetherRGB.Providers.ThinkPad", "src\AetherRGB.Providers.ThinkPad\AetherRGB.Providers.ThinkPad.csproj", "{A1000000-0000-0000-0000-000000000030}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AetherRGB.Providers.PreyonLongClaw", "src\AetherRGB.Providers.PreyonLongClaw\AetherRGB.Providers.PreyonLongClaw.csproj", "{B1F4A2C1-6E3D-4A8F-9C2B-1D5E7F8A9B3C}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -142,9 +144,14 @@ Global
 		{9E9A4B02-2D30-4144-915B-067A43B0B4F4}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{9E9A4B02-2D30-4144-915B-067A43B0B4F4}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{9E9A4B02-2D30-4144-915B-067A43B0B4F4}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B1F4A2C1-6E3D-4A8F-9C2B-1D5E7F8A9B3C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B1F4A2C1-6E3D-4A8F-9C2B-1D5E7F8A9B3C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B1F4A2C1-6E3D-4A8F-9C2B-1D5E7F8A9B3C}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B1F4A2C1-6E3D-4A8F-9C2B-1D5E7F8A9B3C}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{90EC93BF-23FC-4F62-8552-E7D463EAB96B} = {DED70F87-C393-4A78-B9EB-0D20C57F1C22}
 		{9E9A4B02-2D30-4144-915B-067A43B0B4F4} = {DED70F87-C393-4A78-B9EB-0D20C57F1C22}
+		{B1F4A2C1-6E3D-4A8F-9C2B-1D5E7F8A9B3C} = {DED70F87-C393-4A78-B9EB-0D20C57F1C22}
 	EndGlobalSection
 EndGlobal
