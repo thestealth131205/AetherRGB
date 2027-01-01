@@ -26,6 +26,7 @@ public partial class LedShapeEditorWindow : Window
     private bool _drawing;
     private bool _initializing = true;
     private int _gridSize = 4;
+    private Line? _previewLine;
 
     private static readonly Brush CellFill = new SolidColorBrush(Color.FromRgb(0x7C, 0x5C, 0xFF));
     private static readonly Brush FirstFill = new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E));
@@ -329,9 +330,66 @@ public partial class LedShapeEditorWindow : Window
         return new LedPoint(x, y);
     }
 
+    /// <summary>Die 8 Richtungen (horizontal, vertikal, diagonal), auf die der nächste Punkt einrasten kann,
+    /// sobald die Mausbewegung ungefähr in eine davon zeigt.</summary>
+    private static readonly (int Dx, int Dy)[] MagnetDirections =
+    {
+        (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)
+    };
+
+    private static double NormalizeAngle(double a)
+    {
+        while (a > Math.PI) a -= 2 * Math.PI;
+        while (a < -Math.PI) a += 2 * Math.PI;
+        return a;
+    }
+
+    /// <summary>Wie <see cref="SnappedCellAt"/>, rastet aber zusätzlich auf Horizontale/Vertikale/Diagonale
+    /// zur zuletzt gesetzten LED ein, sobald die Mausbewegung ungefähr (±12°) in eine dieser 8 Richtungen
+    /// zeigt — der nächste Punkt liegt dann exakt im eingestellten Mindestabstand in dieser Richtung, auch
+    /// wenn die Maus nicht pixelgenau dort steht. Damit lassen sich gerade Linien/Reihen ziehen, ohne zielen
+    /// zu müssen. Ohne vorherige LED oder außerhalb der Toleranz verhält es sich wie <see cref="SnappedCellAt"/>.</summary>
+    private LedPoint? TargetCellAt(Point p)
+    {
+        double rawX = p.X / Cell, rawY = p.Y / Cell;
+        if (rawX < 0 || rawX >= N || rawY < 0 || rawY >= N) return null;
+        int grid = Math.Max(1, _gridSize);
+
+        if (_customPoints.Count > 0)
+        {
+            var from = _customPoints[^1];
+            double dx = rawX - from.X, dy = rawY - from.Y;
+            double dist = Math.Sqrt(dx * dx + dy * dy);
+            if (dist >= grid * 0.5)
+            {
+                double angle = Math.Atan2(dy, dx);
+                (int Dx, int Dy) best = default;
+                double bestDiff = double.MaxValue;
+                foreach (var dir in MagnetDirections)
+                {
+                    double diff = Math.Abs(NormalizeAngle(angle - Math.Atan2(dir.Dy, dir.Dx)));
+                    if (diff < bestDiff) { bestDiff = diff; best = dir; }
+                }
+
+                const double toleranceRad = 12.0 * Math.PI / 180;
+                if (bestDiff <= toleranceRad)
+                {
+                    int steps = Math.Max(1, (int)Math.Round(dist / grid));
+                    int mx = Math.Clamp(from.X + best.Dx * steps * grid, 0, N - 1);
+                    int my = Math.Clamp(from.Y + best.Dy * steps * grid, 0, N - 1);
+                    return new LedPoint(mx, my);
+                }
+            }
+        }
+
+        int x = Math.Clamp((int)Math.Round(rawX / grid) * grid, 0, N - 1);
+        int y = Math.Clamp((int)Math.Round(rawY / grid) * grid, 0, N - 1);
+        return new LedPoint(x, y);
+    }
+
     private void OnMatrixLeftDown(object sender, MouseButtonEventArgs e)
     {
-        if (SelectedKind != LedShapeKind.Custom || SnappedCellAt(e.GetPosition(MatrixCanvas)) is not { } cell) return;
+        if (SelectedKind != LedShapeKind.Custom || TargetCellAt(e.GetPosition(MatrixCanvas)) is not { } cell) return;
         _drawing = true;
         MatrixCanvas.CaptureMouse();
         bool added = TryAdd(cell);
@@ -354,12 +412,14 @@ public partial class LedShapeEditorWindow : Window
     private void OnMatrixMouseMove(object sender, MouseEventArgs e)
     {
         var pos = e.GetPosition(MatrixCanvas);
-        var cell = SelectedKind == LedShapeKind.Custom ? SnappedCellAt(pos) : CellAt(pos);
+        var cell = SelectedKind == LedShapeKind.Custom ? TargetCellAt(pos) : CellAt(pos);
         if (cell is { } c)
         {
             int index = _customPoints.IndexOf(c);
             HoverText.Text = SelectedKind == LedShapeKind.Custom && index >= 0 ? $"LED {index + 1} ({c.X}, {c.Y})" : $"({c.X}, {c.Y})";
         }
+
+        if (SelectedKind == LedShapeKind.Custom) UpdatePreviewLine(cell);
 
         if (!_drawing || cell is not { } target || _customPoints.Count == 0) return;
 
@@ -380,12 +440,49 @@ public partial class LedShapeEditorWindow : Window
     private void OnMatrixMouseLeave(object sender, MouseEventArgs e)
     {
         if (!_drawing) HoverText.Text = "";
+        RemovePreviewLine();
     }
 
     private void OnMatrixRightDown(object sender, MouseButtonEventArgs e)
     {
         if (SelectedKind != LedShapeKind.Custom || SnappedCellAt(e.GetPosition(MatrixCanvas)) is not { } cell) return;
         if (_customPoints.Remove(cell)) Redraw();
+    }
+
+    /// <summary>Zeigt live eine gestrichelte Linie von der zuletzt gesetzten LED zur aktuellen
+    /// Mausposition (bzw. zum eingerasteten Zielpunkt) — so sieht man sofort, ob man gerade eine
+    /// gerade Linie zieht, ohne dafür klicken zu müssen.</summary>
+    private void UpdatePreviewLine(LedPoint? target)
+    {
+        if (_customPoints.Count == 0 || target is not { } t)
+        {
+            RemovePreviewLine();
+            return;
+        }
+
+        var from = _customPoints[^1];
+        if (_previewLine == null)
+        {
+            _previewLine = new Line
+            {
+                Stroke = GridSnap,
+                StrokeThickness = 1.5,
+                StrokeDashArray = new DoubleCollection { 3, 2 },
+                IsHitTestVisible = false
+            };
+        }
+        if (!MatrixCanvas.Children.Contains(_previewLine)) MatrixCanvas.Children.Add(_previewLine);
+
+        _previewLine.X1 = from.X * Cell + Cell / 2;
+        _previewLine.Y1 = from.Y * Cell + Cell / 2;
+        _previewLine.X2 = t.X * Cell + Cell / 2;
+        _previewLine.Y2 = t.Y * Cell + Cell / 2;
+        Panel.SetZIndex(_previewLine, 100);
+    }
+
+    private void RemovePreviewLine()
+    {
+        if (_previewLine != null) MatrixCanvas.Children.Remove(_previewLine);
     }
 
     private bool TryAdd(LedPoint cell)
