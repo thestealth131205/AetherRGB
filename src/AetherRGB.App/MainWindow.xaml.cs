@@ -404,7 +404,7 @@ public partial class MainWindow : Window
 
         if (_config.AsRockPolychrome.Enabled)
         {
-            _polychromeProvider = new PolychromeDeviceProvider();
+            _polychromeProvider = new PolychromeDeviceProvider(_config.AsRockPolychrome.StaticMode);
             _registry.Register(_polychromeProvider);
         }
 
@@ -628,7 +628,7 @@ public partial class MainWindow : Window
     {
         new("enedram", "RGB-Arbeitsspeicher (ENE)", true, () => _config.EneDram.Enabled, () => _config.EneDram.Enabled = true, CreateEneDramProvider),
         new("msimotherboard", "MSI-Mainboard (USB-HID)", true, () => _config.MsiMotherboard.Enabled, () => _config.MsiMotherboard.Enabled = true, CreateMsiMotherboardProvider),
-        new("asrock-polychrome", "ASRock Polychrome USB", true, () => _config.AsRockPolychrome.Enabled, () => _config.AsRockPolychrome.Enabled = true, () => new PolychromeDeviceProvider()),
+        new("asrock-polychrome", "ASRock Polychrome USB", true, () => _config.AsRockPolychrome.Enabled, () => _config.AsRockPolychrome.Enabled = true, () => new PolychromeDeviceProvider(_config.AsRockPolychrome.StaticMode)),
         new("asusauraUsb", "ASUS Aura USB", true, () => _config.AsusAuraUsb.Enabled, () => _config.AsusAuraUsb.Enabled = true,
             () => new AuraUsbDeviceProvider { AddressableLedCountOverride = _config.AsusAuraUsb.AddressableLedCountOverride }),
         new("asusauracore", "ASUS Aura Core", true, () => _config.AsusAuraCore.Enabled, () => _config.AsusAuraCore.Enabled = true, () => new AuraCoreDeviceProvider()),
@@ -781,6 +781,7 @@ public partial class MainWindow : Window
         NollieFpsValueText.Text = $"{(int)NollieFpsSlider.Value} FPS";
 
         PolychromeEnabledCheck.IsChecked = _config.AsRockPolychrome.Enabled;
+        PolychromeStaticCheck.IsChecked = _config.AsRockPolychrome.StaticMode ?? PolychromeDevices.BoardNeedsStaticMode();
         ArcticEnabledCheck.IsChecked = _config.Arctic.Enabled;
         AmdWraithPrismEnabledCheck.IsChecked = _config.AmdWraithPrism.Enabled;
         MsiMonitorEnabledCheck.IsChecked = _config.MsiMonitor.Enabled;
@@ -876,6 +877,7 @@ public partial class MainWindow : Window
         if (_nollieProvider is not null) _nollieProvider.TargetFps = _config.Nollie.TargetFps;
 
         _config.AsRockPolychrome.Enabled = PolychromeEnabledCheck.IsChecked == true;
+        _config.AsRockPolychrome.StaticMode = PolychromeStaticCheck.IsChecked == true;
         _config.Arctic.Enabled = ArcticEnabledCheck.IsChecked == true;
         _config.AmdWraithPrism.Enabled = AmdWraithPrismEnabledCheck.IsChecked == true;
         _config.MsiMonitor.Enabled = MsiMonitorEnabledCheck.IsChecked == true;
@@ -1674,7 +1676,7 @@ public partial class MainWindow : Window
 
     private async void OnPolychromeTestClick(object sender, RoutedEventArgs e)
     {
-        var provider = _polychromeProvider ?? new PolychromeDeviceProvider();
+        var provider = _polychromeProvider ?? new PolychromeDeviceProvider(PolychromeStaticCheck.IsChecked == true);
         if (provider != _polychromeProvider) provider.Log += (level, msg) => Log("[polychrome] " + msg, level);
 
         await provider.ConnectAsync();

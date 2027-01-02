@@ -24,6 +24,22 @@ public sealed class PolychromeDeviceProvider : IDeviceProvider, IProviderLog
 
     public event Action<LogLevel, string>? Log;
 
+    /// <summary>Fester Modus statt Direct-Modus: eine Farbe je Anschluss, nur bei Änderung geschrieben.
+    /// Für Boards, deren LED-Firmware im Direct-Modus nur flackert.</summary>
+    public bool StaticMode { get; }
+
+    // Der Controller speichert im festen Modus jede Änderung dauerhaft, deshalb selten schreiben.
+    private static readonly TimeSpan StaticWriteInterval = TimeSpan.FromSeconds(5);
+    // Kurz warten, damit die Zonen desselben Bildes gemeinsam geschrieben werden.
+    private static readonly TimeSpan StaticCollectDelay = TimeSpan.FromMilliseconds(100);
+    private readonly Dictionary<PolychromeZoneType, RgbColor> _staticSent = new();
+    private readonly HashSet<PolychromeZoneType> _staticTouched = new();
+    private System.Diagnostics.Stopwatch? _sinceStaticWrite;
+
+    /// <param name="staticMode">null = je nach Mainboard (<see cref="PolychromeDevices.BoardNeedsStaticMode"/>).</param>
+    public PolychromeDeviceProvider(bool? staticMode = null) =>
+        StaticMode = staticMode ?? PolychromeDevices.BoardNeedsStaticMode();
+
     private readonly PolychromeHidTransport _transport = new();
     private readonly List<PolychromeZoneInfo> _zones = new();
     private readonly Dictionary<PolychromeZoneType, RgbColor[]> _currentColors = new();
@@ -47,6 +63,12 @@ public sealed class PolychromeDeviceProvider : IDeviceProvider, IProviderLog
     {
         _zones.Clear();
         _currentColors.Clear();
+        lock (_colorLock)
+        {
+            _staticSent.Clear();
+            _staticTouched.Clear();
+        }
+        _sinceStaticWrite = null;
 
         void Diag(string msg) => Log?.Invoke(LogLevel.Debug, $"[polychrome] {msg}");
 
@@ -125,12 +147,18 @@ public sealed class PolychromeDeviceProvider : IDeviceProvider, IProviderLog
 
         // Baseline wie im Original einmal persistieren, danach für den Direct-Modus deaktivieren
         // (verhindert Flackern bei jedem Update) — siehe Klassen-Kommentar.
-        _transport.WriteThenRead(PolychromeHidProtocol.BuildWriteRgSwap(_zones.Select(z => z.RgSwap).ToArray()), Diag);
-        _transport.WriteThenRead(PolychromeHidProtocol.BuildWriteRgSwap(new bool[8]), Diag);
+        // Im festen Modus wird beim Verbinden nichts geschrieben: Die gespeicherten Farben bleiben, bis
+        // tatsächlich eine neue kommt.
+        if (!StaticMode)
+        {
+            _transport.WriteThenRead(PolychromeHidProtocol.BuildWriteRgSwap(_zones.Select(z => z.RgSwap).ToArray()), Diag);
+            _transport.WriteThenRead(PolychromeHidProtocol.BuildWriteRgSwap(new bool[8]), Diag);
+        }
 
         foreach (var zone in _zones)
         {
             _currentColors[zone.ZoneType] = Enumerable.Repeat(new RgbColor(0, 0, 0), zone.LedCount).ToArray();
+            if (StaticMode) continue;
             _transport.WriteThenRead(PolychromeHidProtocol.BuildWriteZone(
                 zone.ZoneType, PolychromeHidProtocol.ModeDirect, PolychromeHidProtocol.SpeedDefault,
                 new RgbColor(0, 0, 0), zone.RgSwap, allZone: false), Diag);
@@ -145,6 +173,10 @@ public sealed class PolychromeDeviceProvider : IDeviceProvider, IProviderLog
                         "(RGB2, ARGB1/2, PCH, IO Cover, PCB) erscheinen nur, wenn das Board sie als " +
                         "belegt meldet — meist eine Frage der BIOS-Einstellung „RGB LED\" bzw. ob dort " +
                         "wirklich ein Gerät angeschlossen ist, nicht ein Fehler in AetherRGB.");
+        if (StaticMode)
+            Log?.Invoke(LogLevel.Info, "ASRock Polychrome USB: Fester Modus aktiv — eine Farbe je Anschluss, " +
+                        $"höchstens alle {StaticWriteInterval.TotalSeconds:0} s. Verläufe und schnelle Effekte " +
+                        "sind damit nicht möglich (abschaltbar in den Einstellungen).");
         Log?.Invoke(LogLevel.Info, "ASRock Polychrome USB: Läuft daneben noch ASRocks eigene Software " +
                     "(z. B. „Phantom Gaming Tuning\"/Polychrome Sync, auch als Hintergrunddienst), " +
                     "steuert die auf diesem Rechner denselben Header mit — sie schreibt dann zwischen " +
@@ -185,9 +217,14 @@ public sealed class PolychromeDeviceProvider : IDeviceProvider, IProviderLog
         var buffer = new RgbColor[zone.LedCount];
         for (int i = 0; i < buffer.Length; i++)
             buffer[i] = colors[Math.Min(i, colors.Count - 1)];
-        lock (_colorLock) _currentColors[zone.ZoneType] = buffer;
+        lock (_colorLock)
+        {
+            _currentColors[zone.ZoneType] = buffer;
+            _staticTouched.Add(zone.ZoneType);
+        }
 
-        QueueFlush();
+        if (StaticMode) QueueStaticWrite();
+        else QueueFlush();
         return Task.CompletedTask;
     }
 
@@ -206,6 +243,64 @@ public sealed class PolychromeDeviceProvider : IDeviceProvider, IProviderLog
                 catch (Exception ex) { Log?.Invoke(LogLevel.Error, $"ASRock Polychrome USB: Senden fehlgeschlagen: {ex.Message}"); }
             }
         });
+    }
+
+    private void QueueStaticWrite()
+    {
+        if (Interlocked.Exchange(ref _flushQueued, 1) != 0) return;
+        _ = Task.Run(async () =>
+        {
+            var wait = _sinceStaticWrite is { } since ? StaticWriteInterval - since.Elapsed : TimeSpan.Zero;
+            await Task.Delay(wait > StaticCollectDelay ? wait : StaticCollectDelay);
+
+            bool again = false;
+            lock (_ioLock)
+            {
+                if (IsConnected)
+                {
+                    try { WriteStaticZones(); }
+                    catch (Exception ex) { Log?.Invoke(LogLevel.Error, $"ASRock Polychrome USB: Senden fehlgeschlagen: {ex.Message}"); }
+                }
+                Interlocked.Exchange(ref _flushQueued, 0);
+                // Während des Schreibens eingetroffene Änderungen nicht verlieren.
+                if (IsConnected) again = PendingStaticZones().Count > 0;
+            }
+            if (again) QueueStaticWrite();
+        });
+    }
+
+    /// <summary>Zonen, deren Mittelwert-Farbe sich seit dem letzten Schreiben geändert hat.</summary>
+    private List<(PolychromeZoneInfo Zone, RgbColor Color)> PendingStaticZones()
+    {
+        var pending = new List<(PolychromeZoneInfo, RgbColor)>();
+        lock (_colorLock)
+        {
+            foreach (var zone in _zones)
+            {
+                if (!_staticTouched.Contains(zone.ZoneType)) continue;
+                var colors = _currentColors[zone.ZoneType];
+                var average = new RgbColor(
+                    (byte)colors.Average(c => c.R), (byte)colors.Average(c => c.G), (byte)colors.Average(c => c.B));
+                if (!_staticSent.TryGetValue(zone.ZoneType, out var sent) || sent != average)
+                    pending.Add((zone, average));
+            }
+        }
+        return pending;
+    }
+
+    private void WriteStaticZones()
+    {
+        void Diag(string msg) => Log?.Invoke(LogLevel.Debug, $"[polychrome] {msg}");
+
+        var pending = PendingStaticZones();
+        foreach (var (zone, color) in pending)
+        {
+            _transport.WriteThenRead(PolychromeHidProtocol.BuildWriteZone(
+                zone.ZoneType, PolychromeHidProtocol.ModeStatic, PolychromeHidProtocol.SpeedDefault,
+                color, zone.RgSwap, allZone: false), Diag);
+            lock (_colorLock) _staticSent[zone.ZoneType] = color;
+        }
+        if (pending.Count > 0) _sinceStaticWrite = System.Diagnostics.Stopwatch.StartNew();
     }
 
     /// <summary>Sendet den zwischengespeicherten Farbstand aller Zonen auf einmal — das Protokoll

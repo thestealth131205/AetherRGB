@@ -269,6 +269,9 @@
                                 <CheckBox x:Name="PolychromeEnabledCheck" Content="ASRock Polychrome USB (Mainboard-RGB/ARGB, ohne OpenRGB)" FontWeight="SemiBold" />
                                 <TextBlock Text="Steuert RGB1/RGB2-Header, bis zu drei adressierbare ARGB-Header und die Onboard-LEDs (PCH/IO-Cover/PCB) direkt per USB — Protokoll 1:1 aus dem quelloffenen OpenRGB-Treiber übernommen, kein manuelles Eintragen von Vendor-/Produkt-ID nötig. Ein angeschlossenes Board taucht beim nächsten „Geräte suchen“ von selbst auf."
                                            Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,10" />
+                                <CheckBox x:Name="PolychromeStaticCheck" Content="Fester Modus (gegen Flackern)" Margin="0,0,0,4" />
+                                <TextBlock Text="Eine Farbe je Anschluss, höchstens alle 5 s geschrieben, keine Verläufe oder schnellen Effekte. Nötig z. B. beim B550 Phantom Gaming 4. Der Controller speichert dabei jede Änderung, ständig wechselnde Effekte nutzen seinen Speicher ab."
+                                           Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,10" />
                                 <Button x:Name="PolychromeTestButton" Content="Polychrome-Test (alle Zonen magenta)" HorizontalAlignment="Left" Click="OnPolychromeTestClick" />
                             </StackPanel>
                         </Border>

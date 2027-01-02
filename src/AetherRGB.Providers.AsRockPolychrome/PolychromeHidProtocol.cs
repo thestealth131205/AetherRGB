@@ -34,6 +34,9 @@ public static class PolychromeHidProtocol
     public const byte ModeDirect = 0x0F;
     public const byte SpeedDefault = 0xE0;
 
+    /// <summary>Fester Modus: eine Farbe je Zone, vom Controller dauerhaft gespeichert.</summary>
+    public const byte ModeStatic = 0x01;
+
     private static byte[] NewPacket(int length) => new byte[Math.Max(length, DefaultLength)];
 
     public static byte[] BuildReadHeader(byte cfg, int length = DefaultLength)

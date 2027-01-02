@@ -284,6 +284,9 @@ public sealed class AsusAuraUsbConfig
 public sealed class AsRockPolychromeConfig
 {
     public bool Enabled { get; set; }
+
+    /// <summary>Fester Modus statt Direct-Modus. null = je nach Mainboard.</summary>
+    public bool? StaticMode { get; set; }
 }
 
 /// <summary>MSI-Mystic-Light-Mainboard, 112-Byte-Feature-Report-Generation, ohne OpenRGB. Protokoll

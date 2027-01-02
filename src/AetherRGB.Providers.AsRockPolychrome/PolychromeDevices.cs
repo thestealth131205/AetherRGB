@@ -49,4 +49,16 @@ public static class PolychromeDevices
     public const int DeskminiAddressableStripPid = 0x01A6;
 
     public static readonly IReadOnlyList<int> KnownProductIds = new[] { MotherboardPid, DeskminiAddressableStripPid };
+
+    /// <summary>Boards, deren LED-Firmware im Direct-Modus nur flackert: B550 Phantom Gaming 4 (an echter
+    /// Hardware geprüft), B550M Pro4 (OpenRGB-Fehlerbericht 3641).</summary>
+    private static readonly string[] StaticModeBoards = { "B550 Phantom Gaming 4", "B550M Pro4" };
+
+    public static bool BoardNeedsStaticMode()
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS");
+        return key?.GetValue("BaseBoardProduct") is string board &&
+               StaticModeBoards.Any(b => board.StartsWith(b, StringComparison.OrdinalIgnoreCase));
+    }
 }
