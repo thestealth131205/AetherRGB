@@ -84,7 +84,13 @@ public sealed class PolychromeHidTransport : IDisposable
         {
             var response = new byte[Math.Max(OutputReportLength, 64)];
             int read = _stream.Read(response);
-            return read > 0 ? response : null;
+
+            // HidSharp liefert vorne immer das Report-ID-Byte mit (0x00, der Controller nutzt keine
+            // Report-IDs). hidapi unter Windows — worauf die Offsets des OpenRGB-Treibers beruhen —
+            // schneidet es ab. Ohne diesen Schnitt sitzen alle Konfigurationstabellen um ein Byte
+            // verschoben: Auf dem B550 Phantom Gaming 4 wurde so nur "RGB1 mit 2 LEDs" erkannt
+            // (das Echo des Tabellen-Index) statt RGB1, RGB2 und beider ARGB-Header.
+            return read > 1 ? response[1..] : null;
         }
         catch (TimeoutException)
         {

@@ -36,6 +36,13 @@ public sealed class PolychromeDeviceProvider : IDeviceProvider, IProviderLog
     private readonly System.Diagnostics.Stopwatch _modeAssertStopwatch = System.Diagnostics.Stopwatch.StartNew();
     private static readonly TimeSpan ModeAssertInterval = TimeSpan.FromSeconds(2);
 
+    // Ein Durchlauf aller Zonen dauert auf echter Hardware rund 40 ms. Gesendet wird deshalb im
+    // Hintergrund und gebündelt: Die Zonen eines Bildes landen in EINEM Durchlauf, statt je Zone
+    // einmal alles zu übertragen und dabei den Effekt-Takt zu blockieren.
+    private readonly object _ioLock = new();
+    private readonly object _colorLock = new();
+    private int _flushQueued;
+
     public Task ConnectAsync(CancellationToken ct = default)
     {
         _zones.Clear();
@@ -178,10 +185,27 @@ public sealed class PolychromeDeviceProvider : IDeviceProvider, IProviderLog
         var buffer = new RgbColor[zone.LedCount];
         for (int i = 0; i < buffer.Length; i++)
             buffer[i] = colors[Math.Min(i, colors.Count - 1)];
-        _currentColors[zone.ZoneType] = buffer;
+        lock (_colorLock) _currentColors[zone.ZoneType] = buffer;
 
-        FlushAllZones();
+        QueueFlush();
         return Task.CompletedTask;
+    }
+
+    /// <summary>Stellt höchstens einen weiteren Sende-Durchlauf an; Änderungen, die bis zu dessen Start
+    /// eintreffen, nimmt er mit.</summary>
+    private void QueueFlush()
+    {
+        if (Interlocked.Exchange(ref _flushQueued, 1) != 0) return;
+        _ = Task.Run(() =>
+        {
+            lock (_ioLock)
+            {
+                Interlocked.Exchange(ref _flushQueued, 0);
+                if (!IsConnected) return;
+                try { FlushAllZones(); }
+                catch (Exception ex) { Log?.Invoke(LogLevel.Error, $"ASRock Polychrome USB: Senden fehlgeschlagen: {ex.Message}"); }
+            }
+        });
     }
 
     /// <summary>Sendet den zwischengespeicherten Farbstand aller Zonen auf einmal — das Protokoll
@@ -202,9 +226,11 @@ public sealed class PolychromeDeviceProvider : IDeviceProvider, IProviderLog
             _modeAssertStopwatch.Restart();
         }
 
-        var channels = _zones
-            .Select(z => new PolychromeHidProtocol.ChannelColors(z.RgSwap, z.DeviceType == PolychromeDeviceType.Addressable, _currentColors[z.ZoneType]))
-            .ToList();
+        List<PolychromeHidProtocol.ChannelColors> channels;
+        lock (_colorLock)
+            channels = _zones
+                .Select(z => new PolychromeHidProtocol.ChannelColors(z.RgSwap, z.DeviceType == PolychromeDeviceType.Addressable, _currentColors[z.ZoneType]))
+                .ToList();
 
         foreach (var chunk in PolychromeHidProtocol.BuildWriteAllZonesChunks(channels))
             _transport.WriteThenRead(chunk, Diag);
@@ -222,7 +248,11 @@ public sealed class PolychromeDeviceProvider : IDeviceProvider, IProviderLog
 
     public ValueTask DisposeAsync()
     {
-        _transport.Dispose();
+        lock (_ioLock)
+        {
+            IsConnected = false;
+            _transport.Dispose();
+        }
         return ValueTask.CompletedTask;
     }
 }
